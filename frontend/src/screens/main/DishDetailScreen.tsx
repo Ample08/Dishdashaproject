@@ -1,20 +1,27 @@
-import React, {useEffect, useState} from 'react';
+import React, {useEffect, useMemo, useState} from 'react';
 import {
+  ActivityIndicator,
   Image,
   Pressable,
   ScrollView,
   StatusBar,
   StyleSheet,
   Text,
+  TextInput,
   useWindowDimensions,
   View,
 } from 'react-native';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import Icon from 'react-native-vector-icons/Ionicons';
+import Toast from 'react-native-toast-message';
 import {Dirham} from '../../components/Dirham';
 import {GradientFill} from '../../components/GradientFill';
 import {findItem} from '../../data/menu';
-import {fetchDish} from '../../services/menuService';
+import {
+  fetchDish,
+  fetchDishOptions,
+  type DishOptions,
+} from '../../services/menuService';
 import type {RootStackScreenProps} from '../../navigation/types';
 import {useCart} from '../../state/CartContext';
 import {colors, fontFamily, radius} from '../../theme';
@@ -27,15 +34,6 @@ import {colors, fontFamily, radius} from '../../theme';
  * quantity stepper and the live line total.
  */
 const DISCOUNT_RED = '#f24d4d';
-
-const SPICE_LEVELS = ['Mild', 'Medium', 'Spicy', 'Karaz Hot'];
-const SIDES = [
-  {name: 'Saffron rice', price: 12},
-  {name: 'Garlic toum (extra)', price: 5},
-  {name: 'Pita basket', price: 8},
-  {name: 'Tabbouleh side', price: 14},
-];
-const META_CHIPS = ['Serves 2', '780 kcal', 'Halal'];
 
 export function DishDetailScreen({
   navigation,
@@ -63,26 +61,157 @@ export function DishDetailScreen({
 
   const [qty, setQty] = useState(1);
   const [expanded, setExpanded] = useState(false);
-  const [spice, setSpice] = useState('Medium');
-  const [sides, setSides] = useState<string[]>(['Garlic toum (extra)']);
   // Full line count of the description (measured once, unclamped) so the
   // Read more/less toggle only shows when the text actually overflows 4 lines.
   const [descLines, setDescLines] = useState<number | null>(null);
+
+  // Real modifier pickers + add-ons from GET /api/app/menu/{slug}/options.
+  const [options, setOptions] = useState<DishOptions | null>(null);
+  const [loadingOptions, setLoadingOptions] = useState(true);
+  /** group_key -> chosen option_key(s). */
+  const [selected, setSelected] = useState<Record<string, string[]>>({});
+  const [chosenAddons, setChosenAddons] = useState<string[]>([]);
+  const [note, setNote] = useState('');
+  /** group_key of a required group the user hasn't answered yet. */
+  const [missingGroup, setMissingGroup] = useState<string | null>(null);
+  const [adding, setAdding] = useState(false);
+
+  useEffect(() => {
+    let alive = true;
+    setLoadingOptions(true);
+    fetchDishOptions(route.params.itemId)
+      .then(opts => {
+        if (!alive) {
+          return;
+        }
+        setOptions(opts);
+        // Pre-select every group's default (available ones only).
+        if (opts) {
+          const defaults: Record<string, string[]> = {};
+          opts.groups.forEach(g => {
+            const picks = g.options
+              .filter(o => o.isDefault && o.isAvailable)
+              .map(o => o.optionKey);
+            defaults[g.groupKey] =
+              g.selectionType === 'single' ? picks.slice(0, 1) : picks;
+          });
+          setSelected(defaults);
+        }
+      })
+      .finally(() => {
+        if (alive) {
+          setLoadingOptions(false);
+        }
+      });
+    return () => {
+      alive = false;
+    };
+  }, [route.params.itemId]);
+
+  const basePrice = options?.basePrice ?? item?.price ?? 0;
+
+  // Live total: base + every selected option's extra + every add-on, × qty.
+  const unitPrice = useMemo(() => {
+    let sum = basePrice;
+    options?.groups.forEach(g => {
+      (selected[g.groupKey] ?? []).forEach(key => {
+        const opt = g.options.find(o => o.optionKey === key);
+        sum += opt?.extraPrice ?? 0;
+      });
+    });
+    options?.addons.forEach(a => {
+      if (chosenAddons.includes(a.addonKey)) {
+        sum += a.price;
+      }
+    });
+    return sum;
+  }, [basePrice, options, selected, chosenAddons]);
 
   if (!item) {
     return null;
   }
 
-  const total = item.price * qty;
+  const total = unitPrice * qty;
   const discounted = item.oldPrice != null;
+  const fmt = (n: number) => (Number.isInteger(n) ? `${n}` : n.toFixed(2));
 
-  const toggleSide = (name: string) =>
-    setSides(prev =>
-      prev.includes(name) ? prev.filter(s => s !== name) : [...prev, name],
+  const toggleOption = (
+    groupKey: string,
+    optionKey: string,
+    selectionType: 'single' | 'multi',
+    maxSelect: number | null,
+  ) => {
+    setMissingGroup(null);
+    setSelected(prev => {
+      const current = prev[groupKey] ?? [];
+      if (selectionType === 'single') {
+        return {...prev, [groupKey]: [optionKey]};
+      }
+      if (current.includes(optionKey)) {
+        return {...prev, [groupKey]: current.filter(k => k !== optionKey)};
+      }
+      // Respect max_select — ignore the tap once the group is full.
+      if (maxSelect != null && current.length >= maxSelect) {
+        return prev;
+      }
+      return {...prev, [groupKey]: [...current, optionKey]};
+    });
+  };
+
+  const toggleAddon = (addonKey: string) =>
+    setChosenAddons(prev =>
+      prev.includes(addonKey)
+        ? prev.filter(k => k !== addonKey)
+        : [...prev, addonKey],
     );
 
-  const onAdd = () => {
-    add(item, qty);
+  const onAdd = async () => {
+    if (adding) {
+      return;
+    }
+
+    // Block on any unanswered required group (the server enforces this too and
+    // answers 400 "Please select a <label>").
+    const missing = (options?.groups ?? []).find(
+      g => g.isRequired && (selected[g.groupKey] ?? []).length === 0,
+    );
+    if (missing) {
+      setMissingGroup(missing.groupKey);
+      Toast.show({
+        type: 'error',
+        text1: `Please select a ${missing.label}`,
+        text2: 'It’s required for this dish.',
+      });
+      return;
+    }
+
+    // Object form: {spice: 'hot'} for single-select, {sides: [...]} for multi.
+    const payloadOptions: Record<string, string | string[]> = {};
+    (options?.groups ?? []).forEach(g => {
+      const picks = selected[g.groupKey] ?? [];
+      if (!picks.length) {
+        return;
+      }
+      payloadOptions[g.groupKey] =
+        g.selectionType === 'single' ? picks[0] : picks;
+    });
+
+    setAdding(true);
+    const result = await add({
+      slug: item.id,
+      qty,
+      options: payloadOptions,
+      addons: chosenAddons,
+      special_instructions: note.trim() || undefined,
+    });
+    setAdding(false);
+
+    if (!result.ok) {
+      if (result.message && result.message !== 'Cancelled') {
+        Toast.show({type: 'error', text1: 'Could not add to cart', text2: result.message});
+      }
+      return;
+    }
     navigation.goBack();
   };
 
@@ -121,7 +250,7 @@ export function DishDetailScreen({
                 </>
               ) : null}
               <Dirham size={15} color={colors.text.primary} />
-              <Text style={styles.price}>{item.price}</Text>
+              <Text style={styles.price}>{fmt(basePrice)}</Text>
               {item.discountPct ? (
                 <View style={styles.discountChip}>
                   <Text style={styles.discountText}>−{item.discountPct}%</Text>
@@ -147,72 +276,170 @@ export function DishDetailScreen({
               </Pressable>
             ) : null}
 
-            <View style={styles.metaChips}>
-              {META_CHIPS.map(chip => (
-                <View key={chip} style={styles.chip}>
-                  <Text style={styles.chipText}>{chip}</Text>
-                </View>
-              ))}
-            </View>
           </View>
 
-          {/* Customisations */}
+          {/* Customisations — real modifier groups + add-ons from the API */}
           <View style={styles.customisations}>
-            {/* Spice level */}
-            <View style={styles.card}>
-              <View style={styles.cardHead}>
-                <Text style={styles.cardTitle}>Spice Level</Text>
-                <View style={styles.requiredPill}>
-                  <Text style={styles.requiredText}>Required</Text>
+            {loadingOptions ? (
+              <View style={styles.optionsLoading}>
+                <ActivityIndicator color={colors.brand.navy} />
+              </View>
+            ) : null}
+
+            {options?.groups.map(group => {
+              const picks = selected[group.groupKey] ?? [];
+              const single = group.selectionType === 'single';
+              const full =
+                !single &&
+                group.maxSelect != null &&
+                picks.length >= group.maxSelect;
+
+              return (
+                <View key={group.groupKey} style={styles.card}>
+                  <View style={styles.cardHead}>
+                    <Text style={styles.cardTitle}>{group.label}</Text>
+                    {group.isRequired ? (
+                      <View style={styles.requiredPill}>
+                        <Text style={styles.requiredText}>Required</Text>
+                      </View>
+                    ) : (
+                      <View style={styles.optionalPill}>
+                        <Text style={styles.optionalText}>Optional</Text>
+                      </View>
+                    )}
+                  </View>
+
+                  {!single && group.maxSelect != null ? (
+                    <Text style={styles.groupHint}>
+                      Choose up to {group.maxSelect}
+                    </Text>
+                  ) : null}
+
+                  {missingGroup === group.groupKey ? (
+                    <Text style={styles.groupError}>
+                      Please select a {group.label}
+                    </Text>
+                  ) : null}
+
+                  <View>
+                    {group.options.map((opt, i) => {
+                      const on = picks.includes(opt.optionKey);
+                      // Unavailable options, and extra picks past max_select.
+                      const disabled = !opt.isAvailable || (full && !on);
+                      return (
+                        <View key={opt.optionKey}>
+                          {i > 0 ? <View style={styles.cardDivider} /> : null}
+                          <Pressable
+                            style={[styles.optionRow, disabled && styles.optionRowOff]}
+                            disabled={disabled}
+                            accessibilityRole={single ? 'radio' : 'checkbox'}
+                            accessibilityState={{selected: on, disabled}}
+                            onPress={() =>
+                              toggleOption(
+                                group.groupKey,
+                                opt.optionKey,
+                                group.selectionType,
+                                group.maxSelect,
+                              )
+                            }>
+                            <View style={styles.sideLabelRow}>
+                              <Text style={styles.optionLabel}>{opt.label}</Text>
+                              {opt.extraPrice > 0 ? (
+                                <>
+                                  <Text style={styles.sidePlus}>+</Text>
+                                  <Dirham size={11} color={colors.brand.karaz} />
+                                  <Text style={styles.sidePrice}>
+                                    {fmt(opt.extraPrice)}
+                                  </Text>
+                                </>
+                              ) : null}
+                              {!opt.isAvailable ? (
+                                <Text style={styles.soldOutText}>Unavailable</Text>
+                              ) : null}
+                            </View>
+                            {single ? (
+                              <View style={[styles.radio, on && styles.radioOn]}>
+                                {on ? <View style={styles.radioDot} /> : null}
+                              </View>
+                            ) : (
+                              <View style={[styles.checkbox, on && styles.checkboxOn]}>
+                                {on ? (
+                                  <Icon
+                                    name="checkmark"
+                                    size={14}
+                                    color={colors.brand.ivory}
+                                  />
+                                ) : null}
+                              </View>
+                            )}
+                          </Pressable>
+                        </View>
+                      );
+                    })}
+                  </View>
+                </View>
+              );
+            })}
+
+            {/* Add-ons */}
+            {options?.addons.length ? (
+              <View style={styles.card}>
+                <View style={styles.cardHead}>
+                  <Text style={styles.cardTitle}>Add-ons</Text>
+                  <View style={styles.optionalPill}>
+                    <Text style={styles.optionalText}>Optional</Text>
+                  </View>
+                </View>
+                <View>
+                  {options.addons.map((addon, i) => {
+                    const on = chosenAddons.includes(addon.addonKey);
+                    return (
+                      <View key={addon.addonKey}>
+                        {i > 0 ? <View style={styles.cardDivider} /> : null}
+                        <Pressable
+                          style={styles.optionRow}
+                          accessibilityRole="checkbox"
+                          accessibilityState={{selected: on}}
+                          onPress={() => toggleAddon(addon.addonKey)}>
+                          <View style={styles.sideLabelRow}>
+                            <Text style={styles.optionLabel}>{addon.name}</Text>
+                            <Text style={styles.sidePlus}>+</Text>
+                            <Dirham size={11} color={colors.brand.karaz} />
+                            <Text style={styles.sidePrice}>{fmt(addon.price)}</Text>
+                          </View>
+                          <View style={[styles.checkbox, on && styles.checkboxOn]}>
+                            {on ? (
+                              <Icon
+                                name="checkmark"
+                                size={14}
+                                color={colors.brand.ivory}
+                              />
+                            ) : null}
+                          </View>
+                        </Pressable>
+                      </View>
+                    );
+                  })}
                 </View>
               </View>
-              <View>
-                {SPICE_LEVELS.map((level, i) => (
-                  <View key={level}>
-                    {i > 0 ? <View style={styles.cardDivider} /> : null}
-                    <Pressable style={styles.optionRow} onPress={() => setSpice(level)}>
-                      <Text style={styles.optionLabel}>{level}</Text>
-                      <View
-                        style={[styles.radio, spice === level && styles.radioOn]}>
-                        {spice === level ? <View style={styles.radioDot} /> : null}
-                      </View>
-                    </Pressable>
-                  </View>
-                ))}
-              </View>
-            </View>
+            ) : null}
 
-            {/* Add a side */}
+            {/* Note for the kitchen — sent as special_instructions */}
             <View style={styles.card}>
               <View style={styles.cardHead}>
-                <Text style={styles.cardTitle}>Add a side</Text>
+                <Text style={styles.cardTitle}>Special instructions</Text>
                 <View style={styles.optionalPill}>
                   <Text style={styles.optionalText}>Optional</Text>
                 </View>
               </View>
-              <View>
-                {SIDES.map((side, i) => {
-                  const on = sides.includes(side.name);
-                  return (
-                    <View key={side.name}>
-                      {i > 0 ? <View style={styles.cardDivider} /> : null}
-                      <Pressable style={styles.optionRow} onPress={() => toggleSide(side.name)}>
-                        <View style={styles.sideLabelRow}>
-                          <Text style={styles.optionLabel}>{side.name}</Text>
-                          <Text style={styles.sidePlus}>+</Text>
-                          <Dirham size={11} color={colors.brand.karaz} />
-                          <Text style={styles.sidePrice}>{side.price}</Text>
-                        </View>
-                        <View style={[styles.checkbox, on && styles.checkboxOn]}>
-                          {on ? (
-                            <Icon name="checkmark" size={14} color={colors.brand.ivory} />
-                          ) : null}
-                        </View>
-                      </Pressable>
-                    </View>
-                  );
-                })}
-              </View>
+              <TextInput
+                style={styles.noteInput}
+                value={note}
+                onChangeText={t => setNote(t.slice(0, 120))}
+                placeholder="No onions, extra napkins…"
+                placeholderTextColor={colors.text.tertiary}
+                multiline
+              />
             </View>
           </View>
         </View>
@@ -247,10 +474,20 @@ export function DishDetailScreen({
           </Pressable>
         </View>
 
-        <Pressable style={styles.cta} onPress={onAdd} accessibilityRole="button">
-          <Text style={styles.ctaText}>Add to cart  ·</Text>
-          <Dirham size={15} color={colors.brand.navy} />
-          <Text style={styles.ctaText}>{total}</Text>
+        <Pressable
+          style={[styles.cta, adding && styles.ctaDisabled]}
+          disabled={adding}
+          onPress={onAdd}
+          accessibilityRole="button">
+          <Text style={styles.ctaText}>
+            {adding ? 'Adding…' : 'Add to cart  ·'}
+          </Text>
+          {!adding ? (
+            <>
+              <Dirham size={15} color={colors.brand.navy} />
+              <Text style={styles.ctaText}>{fmt(total)}</Text>
+            </>
+          ) : null}
         </Pressable>
       </View>
     </View>
@@ -335,17 +572,35 @@ panel: {
     fontSize: 13,
     color: colors.brand.karaz,
   },
-  metaChips: {flexDirection: 'row', gap: 8, marginTop: 2},
-  chip: {
-    backgroundColor: colors.brand.white,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: radius.pill,
+  optionsLoading: {paddingVertical: 24, alignItems: 'center'},
+  groupHint: {
+    fontFamily: fontFamily.bodyRegular,
+    fontSize: 12,
+    color: colors.text.secondary,
+    marginTop: -4,
   },
-  chipText: {
+  groupError: {
+    fontFamily: fontFamily.bodyBold,
+    fontSize: 12,
+    color: colors.status.error,
+    marginTop: -4,
+  },
+  optionRowOff: {opacity: 0.4},
+  soldOutText: {
     fontFamily: fontFamily.bodyBold,
     fontSize: 11,
-    color: colors.text.secondary,
+    color: colors.text.tertiary,
+  },
+  noteInput: {
+    minHeight: 72,
+    borderRadius: 10,
+    backgroundColor: colors.surface.input,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    fontFamily: fontFamily.bodyRegular,
+    fontSize: 14,
+    color: colors.text.primary,
+    textAlignVertical: 'top',
   },
   customisations: {
     paddingHorizontal: 20,
@@ -521,6 +776,7 @@ panel: {
     backgroundColor: colors.brand.pistachio,
     overflow: 'hidden',
   },
+  ctaDisabled: {opacity: 0.6},
   shimmer: {
     position: 'absolute',
     top: '-70%',

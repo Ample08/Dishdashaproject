@@ -1,4 +1,4 @@
-import React, {useMemo, useState} from 'react';
+import React, {useEffect, useMemo, useState} from 'react';
 import {
   Dimensions,
   ScrollView,
@@ -15,6 +15,7 @@ import {StepNav} from '../../components/StepNav';
 import {BRANDS} from '../../data/menu';
 import {BRANCHES, branchByKey, type BranchKey} from '../../data/reservations';
 import type {RootStackScreenProps} from '../../navigation/types';
+import {hydrateBranches} from '../../services/reservationService';
 import {useReservations} from '../../state/ReservationContext';
 import {colors, fontFamily} from '../../theme';
 
@@ -34,10 +35,25 @@ export function PlaceScreen({navigation}: RootStackScreenProps<'ReservationPlace
     draft.branch ?? 'dubai-mall',
   );
 
+  // GET /api/app/branches returns only ACTIVE branches, with hours, phone and
+  // address. hydrateBranches mutates BRANCHES in place, so bump a counter to
+  // re-render once the live copy lands.
+  const [hydrated, setHydrated] = useState(0);
+  useEffect(() => {
+    let alive = true;
+    hydrateBranches().then(ok => {
+      if (alive && ok) setHydrated(n => n + 1);
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
+
   // Tabs (non-selected, in canonical order) first, expanded card last.
   const ordered = useMemo(
     () => [...BRANCHES.filter(b => b.key !== selected), branchByKey(selected)],
-    [selected],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [selected, hydrated],
   );
 
   const onContinue = () => {

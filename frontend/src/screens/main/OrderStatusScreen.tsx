@@ -1,4 +1,4 @@
-import React, {useState} from 'react';
+import React, {useEffect, useState} from 'react';
 import {
   Pressable,
   ScrollView,
@@ -14,7 +14,18 @@ import Toast from 'react-native-toast-message';
 import {Dirham} from '../../components/Dirham';
 import {BRANDS} from '../../data/menu';
 import type {RootStackScreenProps} from '../../navigation/types';
-import {ORDER_STAGES, STATUS_META, useOrders, type OrderStatus} from '../../state/OrderContext';
+import {
+  ORDER_STAGES,
+  STATUS_META,
+  useOrders,
+  type ActiveOrder,
+  type OrderStatus,
+} from '../../state/OrderContext';
+import {
+  fetchOrder,
+  fetchOrderPayments,
+  type OrderPayment,
+} from '../../services/orderService';
 import {colors, fontFamily, radius} from '../../theme';
 import { Coin } from '../../components';
 
@@ -30,13 +41,67 @@ const TIMELINE: {key: OrderStatus; title: string; sub: string}[] = [
   {key: 'pickedup', title: 'Picked up', sub: 'completed'},
 ];
 
-export function OrderStatusScreen({navigation}: RootStackScreenProps<'OrderStatus'>) {
+export function OrderStatusScreen({
+  navigation,
+  route,
+}: RootStackScreenProps<'OrderStatus'>) {
   const insets = useSafeAreaInsets();
   const {active} = useOrders();
   const [summaryOpen, setSummaryOpen] = useState(false);
 
-  // No live order → real empty state (no fake summary/total/ref).
-  if (!active) {
+  // A `ref` param (from My Orders) tracks that specific order; otherwise this
+  // screen shows the live order from context. When the ref matches the live
+  // order we reuse it, so OrderContext's polling keeps the status fresh.
+  const ref = route.params?.ref;
+  const [fetched, setFetched] = useState<ActiveOrder | null>(null);
+  const order: ActiveOrder | null = ref
+    ? active?.id === ref
+      ? active
+      : fetched
+    : active;
+
+  // Load + poll the ref'd order when it isn't the live one.
+  useEffect(() => {
+    if (!ref || active?.id === ref) {
+      setFetched(null);
+      return;
+    }
+    let alive = true;
+    const load = () =>
+      fetchOrder(ref)
+        .then(o => {
+          if (alive) setFetched(o);
+        })
+        .catch(() => {});
+    load();
+    const t = setInterval(load, 8000);
+    return () => {
+      alive = false;
+      clearInterval(t);
+    };
+  }, [ref, active?.id]);
+
+  // Payment attempts for this order (GET /api/app/orders/{ref}/payments).
+  const [payments, setPayments] = useState<OrderPayment[]>([]);
+  const orderId0 = order?.id;
+  useEffect(() => {
+    if (!orderId0) {
+      setPayments([]);
+      return;
+    }
+    let alive = true;
+    fetchOrderPayments(orderId0).then(list => {
+      if (alive) {
+        setPayments(list);
+      }
+    });
+    return () => {
+      alive = false;
+    };
+  }, [orderId0]);
+
+  // No order to show → real empty state (no fake summary/total/ref).
+  if (!order) {
     return (
       <View style={styles.root}>
         <StatusBar barStyle="dark-content" />
@@ -53,21 +118,29 @@ export function OrderStatusScreen({navigation}: RootStackScreenProps<'OrderStatu
         </View>
         <View style={styles.emptyWrap}>
           <Icon name="receipt-outline" size={40} color={colors.text.tertiary} />
-          <Text style={styles.emptyText}>No active order right now.</Text>
+          <Text style={styles.emptyText}>
+            {ref ? 'Order not found.' : 'No active order right now.'}
+          </Text>
         </View>
       </View>
     );
   }
 
-  const status: OrderStatus = active.status;
+  const status: OrderStatus = order.status;
   const meta = STATUS_META[status];
   const cur = ORDER_STAGES.indexOf(status);
-  const brand = BRANDS[active.brand];
-  const total = active.total;
-  const items = active.items;
-  const itemCount = active.itemCount;
-  const orderId = active.id;
+  const brand = BRANDS[order.brand];
+  const total = order.total;
+  const items = order.items;
+  const itemCount = order.itemCount;
+  const orderId = order.id;
   const pointsEarned = Math.max(0, Math.floor(total / 5));
+  const latestPayment = payments[0];
+  const paymentOk =
+    !!latestPayment &&
+    ['paid', 'succeeded', 'captured', 'success'].includes(
+      latestPayment.status.toLowerCase(),
+    );
 
   const handleDownloadInvoice = async () => {
     const lines = items
@@ -243,6 +316,46 @@ export function OrderStatusScreen({navigation}: RootStackScreenProps<'OrderStatu
                 </View>
               ))}
             </View>
+          ) : null}
+
+          {/* Payment status (GET /orders/{ref}/payments) */}
+          {latestPayment ? (
+            <>
+              <View style={styles.summaryDivider} />
+              <View style={styles.paymentRow}>
+                <Icon
+                  name={paymentOk ? 'checkmark-circle' : 'alert-circle-outline'}
+                  size={18}
+                  color={paymentOk ? colors.status.success : colors.status.error}
+                />
+                <View style={styles.paymentText}>
+                  <Text style={styles.paymentTitle}>
+                    {paymentOk
+                      ? 'Payment successful'
+                      : `Payment ${latestPayment.status}`}
+                  </Text>
+                  <Text style={styles.paymentSub}>
+                    {[
+                      latestPayment.cardBrand
+                        ? `${latestPayment.cardBrand}${
+                            latestPayment.cardLast4
+                              ? ` ••${latestPayment.cardLast4}`
+                              : ''
+                          }`
+                        : latestPayment.method,
+                      `${latestPayment.currency} ${latestPayment.amount.toFixed(2)}`,
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')}
+                  </Text>
+                  {!paymentOk && latestPayment.failureReason ? (
+                    <Text style={styles.paymentFail}>
+                      {latestPayment.failureReason}
+                    </Text>
+                  ) : null}
+                </View>
+              </View>
+            </>
           ) : null}
 
           {/* Divider + Download invoice — always visible (Figma SummaryCard) */}
@@ -467,6 +580,23 @@ const styles = StyleSheet.create({
   },
   summaryPriceRow: {flexDirection: 'row', alignItems: 'center', gap: 4},
   summaryItemPrice: {fontFamily: fontFamily.bodyBold, fontSize: 14, color: colors.text.primary},
+  paymentRow: {flexDirection: 'row', alignItems: 'center', gap: 10},
+  paymentText: {flex: 1, gap: 2},
+  paymentTitle: {
+    fontFamily: fontFamily.bodyBold,
+    fontSize: 13,
+    color: colors.text.primary,
+  },
+  paymentSub: {
+    fontFamily: fontFamily.bodyRegular,
+    fontSize: 11.5,
+    color: colors.text.secondary,
+  },
+  paymentFail: {
+    fontFamily: fontFamily.bodyRegular,
+    fontSize: 11,
+    color: colors.status.error,
+  },
   invoiceRow: {flexDirection: 'row', alignItems: 'center', gap: 10},
   invoiceText: {
     flex: 1,

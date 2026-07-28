@@ -1,5 +1,5 @@
 import { Navigate, Route, Routes } from 'react-router-dom'
-import ProtectedRoute, { RequirePerm, RequireRole } from './components/ProtectedRoute.jsx'
+import ProtectedRoute, { RequirePerm } from './components/ProtectedRoute.jsx'
 import { useAuth } from './context/AuthContext.jsx'
 import { homePathFor } from './config/roles.js'
 import AdminLayout from './components/layout/AdminLayout.jsx'
@@ -19,6 +19,9 @@ import Loyalty from './pages/Loyalty.jsx'
 import Reports from './pages/Reports.jsx'
 import AuditLogs from './pages/AuditLogs.jsx'
 import Settings from './pages/Settings.jsx'
+import Flavours from './pages/Flavours.jsx'
+import Promos from './pages/Promos.jsx'
+import Content from './pages/Content.jsx'
 
 const guarded = (perm, element) => <RequirePerm perm={perm}>{element}</RequirePerm>
 
@@ -50,13 +53,15 @@ export default function App() {
         <Route path="customers" element={guarded('users', <Customers />)} />
         {/* The API groups brands under the menu permission ("Menu & Brands"). */}
         <Route path="brands" element={guarded('menu', <Brands />)} />
-        {/* No admin branches API yet — super admin only, still mock data. */}
-        <Route
-          path="branches"
-          element={<RequireRole roles={['super_admin']}><Branches /></RequireRole>}
-        />
+        <Route path="branches" element={guarded('branches', <Branches />)} />
         <Route path="staff" element={guarded('staff', <Staff />)} />
         <Route path="offers" element={guarded('offers', <Offers />)} />
+        {/* Promo codes sit under the offers permission on the API. */}
+        <Route path="promos" element={guarded('offers', <Promos />)} />
+        {/* Flavours & Reviews are part of the menu permission group. */}
+        <Route path="flavours" element={guarded('menu', <Flavours />)} />
+        {/* App content (banners, tiers, earn ways, partners, catering copy). */}
+        <Route path="content" element={guarded('settings', <Content />)} />
         <Route path="vouchers" element={guarded('vouchers', <Vouchers />)} />
         <Route path="loyalty" element={guarded('loyalty', <Loyalty />)} />
         <Route path="reports" element={guarded('reports', <Reports />)} />

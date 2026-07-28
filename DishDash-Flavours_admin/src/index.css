@@ -158,7 +158,7 @@ img { max-width: 100%; display: block; }
   display: flex;
   align-items: center;
   justify-content: center;
-  min-height: 100vh;
+  min-height: 100dvh;
   background: var(--cream);
 }
 .spinner {
@@ -187,6 +187,9 @@ img { max-width: 100%; display: block; }
   line-height: 1;
 }
 .btn:active { transform: translateY(1px) scale(0.99); }
+/* Compact button used in table action columns and card footers. */
+.btn-xs { padding: 6px 11px; font-size: 11.5px; gap: 5px; }
+.btn-xs i { font-size: 14px; }
 .btn i { font-size: 17px; }
 
 .btn-primary {
@@ -247,8 +250,9 @@ img { max-width: 100%; display: block; }
   border-radius: var(--radius-pill);
   line-height: 1.4;
   letter-spacing: 0.2px;
+  white-space: nowrap; /* never let a status pill break into stacked letters */
 }
-.badge i { font-size: 13px; }
+.badge i { font-size: 13px; flex-shrink: 0; }
 .badge.dot::before {
   content: '';
   width: 6px;
@@ -294,6 +298,14 @@ img { max-width: 100%; display: block; }
 select.form-control { cursor: pointer; appearance: none;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8' fill='none'%3E%3Cpath d='M1 1.5L6 6.5L11 1.5' stroke='%238a8f99' stroke-width='1.8' stroke-linecap='round'/%3E%3C/svg%3E");
   background-repeat: no-repeat; background-position: right 15px center; padding-right: 38px;
+}
+/* Compact inline select for table rows / filter bars. Keeps room for the caret
+   arrow — plain inline `padding: 4px 8px` overrode padding-right:38px and made
+   the arrow overlap the text. */
+select.select-sm {
+  width: auto; font-size: 12.5px; font-weight: 600;
+  padding: 6px 30px 6px 11px; border-radius: var(--radius-pill);
+  background-position: right 11px center; border-width: 1px;
 }
 
 .alert {
@@ -363,7 +375,7 @@ select.form-control { cursor: pointer; appearance: none;
    LOGIN
    ============================================================ */
 .login-page {
-  min-height: 100vh;
+  min-height: 100dvh;
   display: grid;
   grid-template-columns: 1.05fr 1fr;
   background: var(--cream);
@@ -468,7 +480,7 @@ select.form-control { cursor: pointer; appearance: none;
 /* ============================================================
    APP SHELL
    ============================================================ */
-.admin-wrapper { min-height: 100vh; }
+.admin-wrapper { min-height: 100dvh; }
 
 .sidebar {
   position: fixed;
@@ -520,6 +532,7 @@ select.form-control { cursor: pointer; appearance: none;
 .sidebar-nav {
   flex: 1;
   overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 6px 14px 20px;
   scrollbar-width: thin;
 }
@@ -582,7 +595,7 @@ select.form-control { cursor: pointer; appearance: none;
 /* content */
 .admin-content {
   margin-left: var(--sidebar-width);
-  min-height: 100vh;
+  min-height: 100dvh;
   display: flex;
   flex-direction: column;
   transition: margin-left 0.3s var(--ease);
@@ -648,7 +661,7 @@ select.form-control { cursor: pointer; appearance: none;
 
 .dropdown { position: relative; }
 .dropdown-menu {
-  position: absolute; right: 0; top: calc(100% + 10px); min-width: 210px;
+  position: absolute; right: 0; top: calc(100% + 10px); min-width: 210px; max-width: calc(100vw - 24px);
   background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
   box-shadow: var(--shadow-lg); padding: 7px; z-index: 1050;
   animation: scaleIn 0.18s var(--ease) both; transform-origin: top right;
@@ -675,7 +688,10 @@ select.form-control { cursor: pointer; appearance: none;
 .role-switch button.active { background: var(--ink); color: #fff; box-shadow: var(--shadow-sm); }
 .role-switch button:not(.active):hover { color: var(--ink); }
 
-.admin-main { flex: 1; padding: 26px; animation: fadeIn 0.4s ease both; }
+/* No `both` fill-mode here: a filling opacity animation keeps creating a
+   stacking context after it finishes, which traps fixed-position modals
+   rendered inside <Outlet/> underneath the header and sidebar. */
+.admin-main { flex: 1; padding: 26px; animation: fadeIn 0.4s ease; }
 .admin-footer {
   padding: 18px 26px; border-top: 1px solid var(--border);
   display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px;
@@ -699,7 +715,7 @@ select.form-control { cursor: pointer; appearance: none;
 .page-head .ph-left .crumb { display: flex; align-items: center; gap: 7px; font-size: 12px; color: var(--text-tertiary); margin-bottom: 7px; font-weight: 600; }
 .page-head .ph-left .crumb i { font-size: 13px; }
 .page-head .ph-left p { color: var(--text-secondary); font-size: 13.5px; margin-top: 5px; }
-.page-head .ph-actions { display: flex; align-items: center; gap: 10px; }
+.page-head .ph-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 
 /* ============================================================
    KPI / STAT CARDS
@@ -753,7 +769,7 @@ select.form-control { cursor: pointer; appearance: none;
 .area-chart .data-line { fill: none; stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
 .area-chart .data-dot { transition: r 0.2s; }
 
-.donut-wrap { display: flex; align-items: center; gap: 22px; }
+.donut-wrap { display: flex; align-items: center; gap: 22px; flex-wrap: wrap; }
 .donut-center { text-anchor: middle; }
 .donut-center .dc-value { font-family: 'Playfair Display', serif; font-weight: 800; fill: var(--ink); }
 .donut-center .dc-label { fill: var(--text-tertiary); font-size: 11px; font-weight: 600; }
@@ -782,16 +798,24 @@ select.form-control { cursor: pointer; appearance: none;
   border-bottom: 1px solid var(--border);
 }
 .table-toolbar h3 { font-size: 17px; margin-right: auto; }
-.table-search { position: relative; }
+.table-search { position: relative; flex: 1 1 200px; }
 .table-search i { position: absolute; left: 13px; top: 50%; transform: translateY(-50%); color: var(--text-tertiary); font-size: 16px; }
 .table-search input {
   padding: 9px 13px 9px 36px; font-size: 12.5px; border: 1px solid var(--border);
-  border-radius: var(--radius-pill); background: var(--surface-soft); outline: none; width: 220px; max-width: 50vw;
+  border-radius: var(--radius-pill); background: var(--surface-soft); outline: none; width: 100%; min-width: 0;
 }
 .table-search input:focus { border-color: var(--pistachio-600); background: #fff; }
 
 .table-scroll { overflow-x: auto; }
 .data-table { width: 100%; border-collapse: collapse; min-width: 640px; }
+/* Break only when a word genuinely can't fit, and prefer breaking at spaces —
+   `anywhere` was shattering ordinary names like "Abhishek" into "Abhish ek". */
+.data-table td { overflow-wrap: break-word; }
+/* Opt-in aggressive break for cells holding raw URLs / JSON (single unbreakable
+   tokens that otherwise blow the table's natural width far past its columns). */
+.data-table td.cell-clip { overflow-wrap: anywhere; }
+/* Opt out of the 640px floor for genuinely narrow tables (3-4 columns). */
+.data-table.narrow { min-width: 0; }
 .data-table thead th {
   text-align: left; font-size: 11px; font-weight: 800; letter-spacing: 0.5px; text-transform: uppercase;
   color: var(--text-tertiary); padding: 13px 20px; background: var(--surface-soft); white-space: nowrap;
@@ -914,16 +938,52 @@ select.form-control { cursor: pointer; appearance: none;
 /* modal */
 .modal-overlay {
   position: fixed; inset: 0; background: rgba(28, 35, 48, 0.5); backdrop-filter: blur(3px);
-  display: grid; place-items: center; z-index: 1060; padding: 20px; animation: fadeIn 0.2s ease;
+  display: flex; align-items: center; justify-content: center;
+  z-index: 1100; /* above sidebar (1040) and header (1030) */
+  padding: 20px; animation: fadeIn 0.2s ease;
+  overflow-y: auto; overscroll-behavior: contain;
 }
+/* Flex column so the head and footer stay put and only the body scrolls —
+   otherwise the title scrolls out of sight on long forms. */
 .modal {
   width: 100%; max-width: 480px; background: var(--surface); border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-lg); animation: scaleIn 0.25s var(--ease) both; max-height: 90vh; overflow-y: auto;
+  box-shadow: var(--shadow-lg); animation: scaleIn 0.25s var(--ease) both;
+  display: flex; flex-direction: column;
+  max-height: calc(100dvh - 40px); min-height: 0;
 }
-.modal-head { display: flex; align-items: center; justify-content: space-between; padding: 20px 22px; border-bottom: 1px solid var(--border); }
+.modal-head { display: flex; align-items: center; justify-content: space-between; padding: 20px 22px; border-bottom: 1px solid var(--border); flex-shrink: 0; }
 .modal-head h3 { font-size: 19px; }
-.modal-body { padding: 22px; }
-.modal-foot { display: flex; gap: 10px; justify-content: flex-end; padding: 16px 22px; border-top: 1px solid var(--border); }
+.modal-body { padding: 22px; overflow-y: auto; flex: 1 1 auto; min-height: 0; }
+.modal-foot { display: flex; gap: 10px; justify-content: flex-end; padding: 16px 22px; border-top: 1px solid var(--border); flex-shrink: 0; }
+
+/* Right-docked slide-in panel (Customers, Loyalty). Keep this as classes:
+   the inline `justifyItems` it replaced was a grid property and did nothing
+   once the overlay became flex. */
+.modal-overlay.as-drawer { padding: 0; align-items: stretch; justify-content: flex-end; }
+.modal.drawer {
+  max-width: 440px; height: 100dvh; max-height: 100dvh; border-radius: 0;
+  animation: slideInRight 0.3s var(--ease) both;
+}
+
+/* Form rows inside modals. Replaces inline grid-template-columns so the
+   columns can actually collapse on narrow screens (inline styles can't be
+   reached by media queries). */
+.form-row { display: grid; gap: 12px; }
+.form-row-2 { grid-template-columns: 1fr 1fr; }
+.form-row-3 { grid-template-columns: 1fr 1fr 1fr; }
+.form-row-4 { grid-template-columns: repeat(4, 1fr); }
+.form-row-tight { gap: 10px; }
+/* checkbox + two numeric fields (Offers party size) */
+.form-row-auto2 { grid-template-columns: auto 1fr 1fr; }
+/* main field + narrow companion (Add-ons image URL + sort order) */
+.form-row-side { grid-template-columns: 1fr 160px; }
+/* repeating editor row: content block + small field + delete button */
+.repeat-row { display: grid; grid-template-columns: 1fr 110px auto; gap: 8px; align-items: start; }
+
+/* Same reason: page-level grids that need to survive a media query. */
+.kpi-grid.cols-2 { grid-template-columns: 1fr 1fr; }
+.kpi-grid.cols-4 { grid-template-columns: repeat(4, 1fr); }
+.auto-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
 
 /* toast */
 .toast-wrap { position: fixed; bottom: 24px; right: 24px; display: flex; flex-direction: column; gap: 10px; z-index: 1080; }
@@ -971,7 +1031,30 @@ select.form-control { cursor: pointer; appearance: none;
   .role-switch button { padding: 8px; }
   .admin-main { padding: 18px; }
 }
+@media (max-width: 680px) {
+  /* three- and four-up form rows get too cramped before the single-column break */
+  .form-row-3, .form-row-4 { grid-template-columns: 1fr 1fr; }
+}
 @media (max-width: 560px) {
+  /* modal becomes a bottom sheet: easier to reach, and full-width fields */
+  .modal-overlay { padding: 0; align-items: flex-end; }
+  .modal { max-width: none; max-height: 92dvh; border-radius: var(--radius-lg) var(--radius-lg) 0 0; }
+  .modal-head { padding: 16px; }
+  .modal-body { padding: 16px; }
+  .modal-foot { padding: 14px 16px; }
+  .modal-foot .btn { flex: 1; justify-content: center; }
+  .form-row-2, .form-row-3, .form-row-4,
+  .form-row-auto2, .form-row-side, .repeat-row { grid-template-columns: 1fr; }
+
+  /* the drawer stays a full-height side panel, not a bottom sheet */
+  .modal-overlay.as-drawer { align-items: stretch; }
+  .modal.drawer { max-width: none; border-radius: 0; }
+
+  .page-head .ph-actions { width: 100%; }
+  .kpi-grid.cols-2, .kpi-grid.cols-4 { grid-template-columns: 1fr 1fr; }
+  .entity-stats { grid-template-columns: 1fr 1fr; }
+  .entity-stat b { font-size: 15px; overflow-wrap: anywhere; }
+
   .kpi-grid { grid-template-columns: 1fr 1fr; gap: 12px; }
   .kpi-card { padding: 15px; }
   .kpi-ic { width: 40px; height: 40px; font-size: 20px; }
@@ -985,5 +1068,5 @@ select.form-control { cursor: pointer; appearance: none;
   .entity-grid, .food-grid { grid-template-columns: 1fr; }
 }
 @media (max-width: 380px) {
-  .kpi-grid { grid-template-columns: 1fr; }
+  .kpi-grid, .kpi-grid.cols-2, .kpi-grid.cols-4 { grid-template-columns: 1fr; }
 }

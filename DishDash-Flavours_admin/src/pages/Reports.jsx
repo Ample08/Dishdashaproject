@@ -63,7 +63,7 @@ export default function Reports() {
         <Kpi icon="las la-users" tone="grape" label="Customers" value={o.users ?? 0} />
       </div>
 
-      <div className="kpi-grid stagger" style={{ gridTemplateColumns: 'repeat(2, 1fr)' }}>
+      <div className="kpi-grid cols-2 stagger">
         <Kpi icon="las la-calendar-check" tone="info" label="Reservations" value={o.reservations?.total ?? 0} sub={`${o.reservations?.pending ?? 0} pending`} />
         <Kpi icon="las la-concierge-bell" tone="grape" label="Open Catering Leads" value={o.cateringOpen ?? 0} />
       </div>
@@ -100,7 +100,7 @@ export default function Reports() {
         <div className="section-card">
           <div className="section-head"><div><h3>Voucher Summary</h3><div className="sub">By program and status</div></div></div>
           <div className="table-scroll">
-            <table className="data-table">
+            <table className="data-table narrow">
               <thead><tr><th>Program</th><th>Status</th><th style={{ textAlign: 'right' }}>Count</th></tr></thead>
               <tbody>
                 {data.vouchers.length ? data.vouchers.map((v, i) => (
@@ -118,7 +118,7 @@ export default function Reports() {
         <div className="section-card">
           <div className="section-head"><div><h3>Experience Bookings</h3><div className="sub">By experience</div></div></div>
           <div className="table-scroll">
-            <table className="data-table">
+            <table className="data-table narrow">
               <thead><tr><th>Experience</th><th>Status</th><th style={{ textAlign: 'right' }}>Count</th></tr></thead>
               <tbody>
                 {data.offerBookings.length ? data.offerBookings.map((b, i) => (

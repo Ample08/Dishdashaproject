@@ -138,7 +138,7 @@ function AssignSelect({ c, actions }) {
   const { staff, busyId, assignFor } = actions
   return (
     <select
-      className="form-control" style={{ width: 'auto', padding: '4px 8px', fontSize: 12 }}
+      className="form-control select-sm"
       value={c.assigned_to || ''} disabled={busyId === c.id}
       onChange={(e) => assignFor(c, e.target.value)}
     >
@@ -152,7 +152,7 @@ function StatusSelect({ c, actions }) {
   const { busyId, setStatusFor } = actions
   return (
     <select
-      className="form-control" style={{ width: 'auto', padding: '4px 8px', fontSize: 12 }}
+      className="form-control select-sm"
       value={c.status} disabled={busyId === c.id}
       onChange={(e) => setStatusFor(c, e.target.value)}
     >
@@ -219,8 +219,9 @@ function BoardView({ rows, actions }) {
 
 function TableView({ rows, actions }) {
   return (
-    <div className="card" style={{ overflowX: 'auto' }}>
-      <table className="data-table">
+    <div className="table-card">
+      <div className="table-scroll">
+        <table className="data-table">
         <thead>
           <tr>
             <th>Inquiry</th><th>Client</th><th>Type</th><th>Guests</th><th>Event Date</th><th>Location</th><th>Assigned</th><th>Status</th>{actions.canEdit && <th></th>}
@@ -253,7 +254,8 @@ function TableView({ rows, actions }) {
             <tr><td colSpan={actions.canEdit ? 9 : 8} style={{ textAlign: 'center', padding: 28, color: 'var(--text-tertiary)' }}>No inquiries yet</td></tr>
           )}
         </tbody>
-      </table>
+        </table>
+      </div>
     </div>
   )
 }

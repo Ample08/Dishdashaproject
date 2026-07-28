@@ -1,5 +1,6 @@
-import React, {useRef, useState} from 'react';
+import React, {useEffect, useRef, useState} from 'react';
 import {
+  ActivityIndicator,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -15,11 +16,13 @@ import {
   BRANCHES,
   MAX_GUESTS,
   MIN_GUESTS,
-  SLOTS_BY_SEGMENT,
   branchByKey,
+  toISODate,
   type Booking,
   type BranchKey,
 } from '../data/reservations';
+import {fetchAvailability, type Availability} from '../services/reservationService';
+import {apiErrorMessage} from '../services/api';
 import {colors, fontFamily, radius} from '../theme';
 
 const WD_FULL = [
@@ -57,6 +60,41 @@ export function ModifyBookingSheet({
   const [dateFull, setDateFull] = useState(booking.dateFull);
   const [calendar, setCalendar] = useState(false);
 
+  // Machine-readable slot. Without these the backend can't re-check capacity
+  // and leaves booking_date untouched, so a reschedule silently doesn't move.
+  const [isoDate, setIsoDate] = useState<string | undefined>(booking.date);
+  const [slot24, setSlot24] = useState<string | undefined>(booking.time);
+
+  const [availability, setAvailability] = useState<Availability | null>(null);
+  const [loadingSlots, setLoadingSlots] = useState(false);
+  const [slotsError, setSlotsError] = useState<string | null>(null);
+
+  // Real slots for the chosen branch/date/party size, replacing the old
+  // hardcoded Dinner chip list.
+  useEffect(() => {
+    if (!visible || !isoDate) {
+      return undefined;
+    }
+    let cancelled = false;
+    setLoadingSlots(true);
+    setSlotsError(null);
+
+    fetchAvailability(branch, {date: isoDate, guests})
+      .then(a => {
+        if (!cancelled) setAvailability(a);
+      })
+      .catch(err => {
+        if (!cancelled) setSlotsError(apiErrorMessage(err, 'Could not load times.'));
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingSlots(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [visible, branch, isoDate, guests]);
+
   const save = () => {
     const seatingLabel = `${indoor ? 'Indoor' : 'Terrace'} · ${
       shisha ? 'Shisha Lounge' : 'Non-Shisha Lounge'
@@ -71,6 +109,9 @@ export function ModifyBookingSheet({
       note: note.trim() || undefined,
       dateLabel,
       dateFull,
+      // The backend re-checks capacity on these two and updates booking_date.
+      date: isoDate,
+      time: slot24,
     });
     onClose();
   };
@@ -117,19 +158,48 @@ export function ModifyBookingSheet({
         </Pressable>
 
         <Text style={styles.label}>TIME</Text>
-        <View style={styles.chips}>
-          {SLOTS_BY_SEGMENT.Dinner.map(s => {
-            const on = s.label === time || `${time}`.includes(s.label);
-            return (
-              <Pressable
-                key={s.label}
-                style={[styles.chip, on && styles.chipOn]}
-                onPress={() => setTime(s.label)}>
-                <Text style={[styles.chipText, on && styles.onDark]}>{s.label}</Text>
-              </Pressable>
-            );
-          })}
-        </View>
+        {loadingSlots ? (
+          <ActivityIndicator style={styles.slotsBusy} color={colors.brand.navy} />
+        ) : slotsError ? (
+          <Text style={styles.slotsMsg}>{slotsError}</Text>
+        ) : availability && !availability.is_open ? (
+          <Text style={styles.slotsMsg}>This branch isn’t taking bookings on that date.</Text>
+        ) : (
+          <View style={styles.chips}>
+            {(availability?.slots ?? []).map(s => {
+              const on = s.time === slot24;
+              // Keep the slot this booking already holds selectable even when
+              // the branch is otherwise full — it's counted against itself.
+              const selectable = s.available || s.time === booking.time;
+              return (
+                <Pressable
+                  key={s.time}
+                  disabled={!selectable}
+                  style={[styles.chip, on && styles.chipOn, !selectable && styles.chipOff]}
+                  accessibilityState={{selected: on, disabled: !selectable}}
+                  accessibilityLabel={
+                    selectable ? s.label : `${s.label}, ${s.reason ?? 'unavailable'}`
+                  }
+                  onPress={() => {
+                    setSlot24(s.time);
+                    setTime(s.label);
+                  }}>
+                  <Text
+                    style={[
+                      styles.chipText,
+                      on && styles.onDark,
+                      !selectable && styles.chipTextOff,
+                    ]}>
+                    {s.label}
+                  </Text>
+                </Pressable>
+              );
+            })}
+            {availability && availability.slots.length === 0 && (
+              <Text style={styles.slotsMsg}>No seatings available that day.</Text>
+            )}
+          </View>
+        )}
 
         <Text style={styles.label}>GUESTS</Text>
         <View style={styles.stepper}>
@@ -183,6 +253,9 @@ export function ModifyBookingSheet({
         onSelect={d => {
           setDateLabel(`${WD_SHORT[d.getDay()]}, ${MON[d.getMonth()]} ${d.getDate()}`);
           setDateFull(`${WD_FULL[d.getDay()]}, ${MON[d.getMonth()]} ${d.getDate()} · ${d.getFullYear()}`);
+          setIsoDate(toISODate(d));
+          // The old slot may not exist on the new date — availability reloads.
+          setSlot24(undefined);
         }}
       />
     </BottomSheet>
@@ -267,6 +340,15 @@ const styles = StyleSheet.create({
   },
   chipOn: {backgroundColor: colors.brand.navy, borderColor: colors.brand.navy},
   chipText: {fontFamily: fontFamily.bodyBold, fontSize: 14, color: colors.brand.navy},
+  chipOff: {opacity: 0.4},
+  chipTextOff: {textDecorationLine: 'line-through'},
+  slotsBusy: {alignSelf: 'flex-start', marginVertical: 8},
+  slotsMsg: {
+    fontFamily: fontFamily.bodyRegular,
+    fontSize: 13,
+    color: colors.text.tertiary,
+    marginVertical: 4,
+  },
   onDark: {color: colors.brand.white},
 
   stepper: {flexDirection: 'row', alignItems: 'center', gap: 18},

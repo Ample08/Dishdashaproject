@@ -196,8 +196,8 @@ function HistoryDrawer({ member, onClose }) {
   }, [member.id])
 
   return (
-    <div className="modal-overlay" onClick={onClose} style={{ justifyItems: 'end', padding: 0 }}>
-      <div className="modal" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 440, height: '100vh', maxHeight: '100vh', borderRadius: 0, animation: 'slideInRight 0.3s var(--ease) both' }}>
+    <div className="modal-overlay as-drawer" onClick={onClose}>
+      <div className="modal drawer" onClick={(e) => e.stopPropagation()}>
         <div className="modal-head">
           <div><h3 style={{ fontSize: 18 }}>{member.name}</h3><div className="text-muted" style={{ fontSize: 12 }}>Points history</div></div>
           <button className="icon-btn" onClick={onClose}><i className="las la-times" /></button>

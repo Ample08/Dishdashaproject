@@ -238,7 +238,7 @@ function BookingsTab({ canEdit }) {
                     {canEdit && (
                       <td>
                         <div className="row-actions" style={{ alignItems: 'center' }}>
-                          <select className="form-control" style={{ width: 'auto', padding: '4px 8px', fontSize: 12 }}
+                          <select className="form-control select-sm"
                             value={b.status} disabled={busy} onChange={(e) => changeStatus(b, e.target.value)}>
                             {BOOKING_STATUS_OPTIONS.map((s) => <option key={s} value={s}>{BOOKING_STATUS[s].label}</option>)}
                           </select>
@@ -339,7 +339,7 @@ function OfferModal({ offer, brands, onClose, onSaved }) {
             <input className="form-control" value={form.title} onChange={(e) => onTitle(e.target.value)} required />
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+          <div className="form-row form-row-2">
             <div className="form-group">
               <label>Key (exp_key)</label>
               <input className="form-control" value={form.exp_key} onChange={(e) => set('exp_key', e.target.value)} required />
@@ -350,7 +350,7 @@ function OfferModal({ offer, brands, onClose, onSaved }) {
             </div>
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+          <div className="form-row form-row-2">
             <div className="form-group">
               <label>Brand</label>
               <select className="form-control" value={form.brand} onChange={(e) => set('brand', e.target.value)}>
@@ -371,7 +371,7 @@ function OfferModal({ offer, brands, onClose, onSaved }) {
             <textarea className="form-control" rows={2} value={form.description} onChange={(e) => set('description', e.target.value)} />
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+          <div className="form-row form-row-2">
             <div className="form-group">
               <label>Days <span className="text-muted">(comma-sep)</span></label>
               <input className="form-control" value={form.days} onChange={(e) => set('days', e.target.value)} placeholder="Fri, Sat" />
@@ -382,7 +382,7 @@ function OfferModal({ offer, brands, onClose, onSaved }) {
             </div>
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: 'auto 1fr 1fr', gap: 12, alignItems: 'end' }}>
+          <div className="form-row form-row-auto2" style={{ alignItems: 'end' }}>
             <label className="checkbox-label" style={{ paddingBottom: 10 }}>
               <input type="checkbox" checked={form.party_size_required} onChange={(e) => set('party_size_required', e.target.checked)} />
               <span>Party size</span>

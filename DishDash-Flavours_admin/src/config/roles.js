@@ -61,6 +61,7 @@ export function roleMetaFor(role) {
 export const PERMISSIONS = [
   { key: 'orders', label: 'Orders', icon: 'las la-receipt' },
   { key: 'menu', label: 'Menu & Brands', icon: 'las la-utensils' },
+  { key: 'branches', label: 'Branches', icon: 'las la-map-marked-alt' },
   { key: 'reservations', label: 'Reservations', icon: 'las la-calendar-check' },
   { key: 'catering', label: 'Catering', icon: 'las la-concierge-bell' },
   { key: 'loyalty', label: 'Loyalty', icon: 'las la-medal' },
@@ -100,13 +101,14 @@ export const ROLE_DEFAULTS = {
     p.key === 'reports' || p.key === 'audit' ? [`${p.key}.view`] : [`${p.key}.view`, `${p.key}.manage`],
   ),
   brand_manager: [
-    'orders.view', 'menu.view', 'menu.manage', 'offers.view', 'offers.manage',
+    'orders.view', 'menu.view', 'menu.manage', 'branches.view', 'branches.manage',
+    'offers.view', 'offers.manage',
     'reservations.view', 'reservations.manage', 'catering.view', 'catering.manage',
     'loyalty.view', 'vouchers.view', 'reports.view',
   ],
   location_staff: [
     'orders.view', 'orders.manage', 'reservations.view', 'reservations.manage',
-    'offers.view', 'vouchers.view',
+    'branches.view', 'offers.view', 'vouchers.view',
   ],
 }
 
@@ -155,15 +157,7 @@ const NAV = [
       { label: 'Collected', path: '/orders?status=collected' },
     ],
   },
-  {
-    label: 'Reservations',
-    icon: 'las la-calendar-check',
-    perm: 'reservations',
-    children: [
-      { label: 'Calendar View', path: '/reservations' },
-      { label: 'List View', path: '/reservations?view=list' },
-    ],
-  },
+  { label: 'Reservations', path: '/reservations', icon: 'las la-calendar-check', perm: 'reservations' },
   { label: 'Bait Um Abdallah', path: '/catering', icon: 'las la-concierge-bell', perm: 'catering' },
   {
     label: 'Menu',
@@ -181,8 +175,7 @@ const NAV = [
   { section: 'Organization' },
   // The API groups brands under the menu permission ("Menu & Brands").
   { label: 'Brands', path: '/brands', icon: 'las la-store', perm: 'menu' },
-  // No admin branches API exists yet — super admin only, still on mock data.
-  { label: 'Branches', path: '/branches', icon: 'las la-map-marked-alt', roles: ['super_admin'] },
+  { label: 'Branches', path: '/branches', icon: 'las la-map-marked-alt', perm: 'branches' },
   {
     label: 'Staff & Roles',
     labelFor: { brand_manager: 'Staff', location_staff: 'Staff' },
@@ -190,13 +183,13 @@ const NAV = [
     perm: 'staff',
     children: [
       { label: 'All Staff', path: '/staff' },
-      { label: 'Add Staff', path: '/staff?action=add', manage: 'staff' },
       { label: 'Roles & Permissions', path: '/staff?tab=roles', roles: ['super_admin'] },
     ],
   },
 
   { section: 'Growth' },
   { label: 'Experience Offers', path: '/offers', icon: 'las la-star', perm: 'offers' },
+  { label: 'Promo Codes', path: '/promos', icon: 'las la-percent', perm: 'offers' },
   {
     label: 'Vouchers',
     icon: 'las la-ticket-alt',
@@ -213,22 +206,34 @@ const NAV = [
     children: [
       { label: 'Members', path: '/loyalty' },
       { label: 'Unmatched POS', path: '/loyalty?tab=unmatched' },
-      { label: 'Point Adjustments', path: '/loyalty?tab=points' },
     ],
   },
   { label: 'Reports', path: '/reports', icon: 'las la-chart-pie', perm: 'reports' },
 
-  { section: 'System' },
   {
-    label: 'Audit Logs',
-    icon: 'las la-clipboard-list',
-    perm: 'audit',
+    label: 'Flavours & Reviews',
+    icon: 'las la-ice-cream',
+    perm: 'menu',
     children: [
-      { label: 'All Logs', path: '/audit' },
-      { label: 'By User', path: '/audit?group=user' },
-      { label: 'By Module', path: '/audit?group=module' },
+      { label: 'Flavours', path: '/flavours' },
+      { label: 'Customer Reviews', path: '/flavours?tab=reviews' },
     ],
   },
+
+  { section: 'System' },
+  {
+    label: 'App Content',
+    icon: 'las la-mobile',
+    perm: 'settings',
+    children: [
+      { label: 'Home Banners', path: '/content' },
+      { label: 'Membership Tiers', path: '/content?tab=tiers' },
+      { label: 'Ways to Earn', path: '/content?tab=earn-ways' },
+      { label: 'Delivery Partners', path: '/content?tab=partners' },
+      { label: 'Catering Content', path: '/content?tab=catering' },
+    ],
+  },
+  { label: 'Audit Logs', path: '/audit', icon: 'las la-clipboard-list', perm: 'audit' },
   { label: 'Settings', path: '/settings', icon: 'las la-cog', perm: 'settings' },
 ]
 

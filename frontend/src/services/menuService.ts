@@ -145,6 +145,134 @@ export async function fetchDish(slug: string): Promise<MenuItem | null> {
   }
 }
 
+// --- Dish modifiers (the Dish Detail pickers) -----------------------------
+
+type ApiModifierOption = {
+  id: number;
+  option_key: string;
+  label: string;
+  extra_price: number | string;
+  calories: number | null;
+  is_default: boolean;
+  is_available: boolean;
+  sort_order: number;
+};
+
+type ApiModifierGroup = {
+  id: number;
+  group_key: string;
+  label: string;
+  selection_type: 'single' | 'multi';
+  is_required: boolean;
+  min_select: number;
+  max_select: number | null;
+  sort_order: number;
+  options: ApiModifierOption[] | null;
+};
+
+export type ModifierOption = {
+  optionKey: string;
+  label: string;
+  extraPrice: number;
+  calories: number | null;
+  isDefault: boolean;
+  isAvailable: boolean;
+};
+
+export type ModifierGroup = {
+  groupKey: string;
+  label: string;
+  selectionType: 'single' | 'multi';
+  isRequired: boolean;
+  minSelect: number;
+  maxSelect: number | null;
+  options: ModifierOption[];
+};
+
+export type DishAddon = {
+  addonKey: string;
+  name: string;
+  description: string | null;
+  price: number;
+  category: string | null;
+};
+
+export type DishOptions = {
+  slug: string;
+  name: string;
+  basePrice: number;
+  groups: ModifierGroup[];
+  addons: DishAddon[];
+};
+
+/** GET /api/app/menu/{slug}/options — the real pickers + add-ons for one dish. */
+export async function fetchDishOptions(slug: string): Promise<DishOptions | null> {
+  try {
+    const res = await api.get(`/api/app/menu/${slug}/options`);
+    const d = unwrap<{
+      slug: string;
+      name: string;
+      base_price: number | string;
+      modifier_groups: ApiModifierGroup[] | null;
+      addons:
+        | {
+            addon_key: string;
+            name: string;
+            description: string | null;
+            price: number | string;
+            category: string | null;
+          }[]
+        | null;
+    }>(res);
+
+    return {
+      slug: d.slug,
+      name: d.name,
+      basePrice: Number(d.base_price ?? 0),
+      groups: (d.modifier_groups ?? []).map(g => ({
+        groupKey: g.group_key,
+        label: g.label,
+        selectionType: g.selection_type,
+        isRequired: !!g.is_required,
+        minSelect: g.min_select ?? 0,
+        maxSelect: g.max_select ?? null,
+        options: (g.options ?? []).map(o => ({
+          optionKey: o.option_key,
+          label: o.label,
+          extraPrice: Number(o.extra_price ?? 0),
+          calories: o.calories ?? null,
+          isDefault: !!o.is_default,
+          isAvailable: o.is_available !== false,
+        })),
+      })),
+      addons: (d.addons ?? []).map(a => ({
+        addonKey: a.addon_key,
+        name: a.name,
+        description: a.description ?? null,
+        price: Number(a.price ?? 0),
+        category: a.category ?? null,
+      })),
+    };
+  } catch {
+    return null;
+  }
+}
+
+/** GET /api/app/menu/{slug}/recommendations — "Pair with your order" rail. */
+export async function fetchRecommendations(
+  slug: string,
+  limit = 6,
+): Promise<MenuItem[]> {
+  try {
+    const res = await api.get(`/api/app/menu/${slug}/recommendations`, {
+      params: {limit},
+    });
+    return unwrap<ApiMenuItem[]>(res).map(mapItem);
+  } catch {
+    return [];
+  }
+}
+
 export async function fetchMenu(params?: {
   brand?: BrandKey;
   category?: string;

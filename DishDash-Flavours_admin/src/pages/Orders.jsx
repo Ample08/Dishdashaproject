@@ -4,7 +4,7 @@ import { useAuth } from '../context/AuthContext.jsx'
 import { canManage } from '../config/roles.js'
 import { money } from '../config/app.js'
 import PageHeader from '../components/ui/PageHeader.jsx'
-import { orderStatusMeta } from '../data/db.js'
+import { orderStatusMeta } from '../config/orderStatus.js'
 import * as ordersApi from '../api/orders.js'
 
 const FILTERS = [

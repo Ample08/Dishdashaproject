@@ -6,17 +6,24 @@ import {
   StatusBar,
   StyleSheet,
   Text,
+  TextInput,
   View,
 } from 'react-native';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import Icon from 'react-native-vector-icons/Ionicons';
+import Toast from 'react-native-toast-message';
 import {BottomSheet} from '../../components/BottomSheet';
 import {BrandHeader, InfoRow} from '../../components/BookingSummary';
 import {ModifyBookingSheet} from '../../components/ModifyBookingSheet';
 import {PrimaryButton} from '../../components/PrimaryButton';
 import {ReservationHeader} from '../../components/ReservationHeader';
-import type {Booking, BookingStatus} from '../../data/reservations';
+import {
+  branchByKey,
+  type Booking,
+  type BookingStatus,
+} from '../../data/reservations';
 import type {RootStackScreenProps} from '../../navigation/types';
+import {apiErrorMessage, classifyError} from '../../services/api';
 import {fetchBooking} from '../../services/reservationService';
 import {useReservations} from '../../state/ReservationContext';
 import {colors, fontFamily, radius} from '../../theme';
@@ -59,7 +66,38 @@ const CANCEL_REASONS = [
   {title: 'Something else', sub: 'Your feedback helps us improve at Flavours.'},
 ];
 
-const BRANCH_PHONE = '+97180034743274';
+/** Group reservations line — only used when the branch has no `phone` yet. */
+const BRANCH_PHONE_FALLBACK = '+97180034743274';
+
+/** '2026-07-18' → 'Sat, Jul 18 · 2026'; anything unparseable passes through. */
+function formatBookingDate(iso: string): string {
+  const [y, m, d] = iso.split('-').map(Number);
+  if (!y || !m || !d) return iso;
+  const date = new Date(y, m - 1, d);
+  if (Number.isNaN(date.getTime())) return iso;
+  const wd = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][date.getDay()];
+  const mon = [
+    'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+    'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+  ][date.getMonth()];
+  return `${wd}, ${mon} ${d} · ${y}`;
+}
+
+/** ISO timestamp → 'Jul 18, 2026 at 4:05 PM'. */
+function formatTimestamp(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return iso;
+  const mon = [
+    'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+    'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+  ][date.getMonth()];
+  const h = date.getHours();
+  const h12 = h % 12 === 0 ? 12 : h % 12;
+  const mins = String(date.getMinutes()).padStart(2, '0');
+  return `${mon} ${date.getDate()}, ${date.getFullYear()} at ${h12}:${mins} ${
+    h >= 12 ? 'PM' : 'AM'
+  }`;
+}
 
 /**
  * 46 · Booking Detail (Figma 4582:6 / 4724:6622) — full booking with status
@@ -91,6 +129,8 @@ export function BookingDetailScreen({
   const [modify, setModify] = useState(false);
   const [cancelSheet, setCancelSheet] = useState(false);
   const [cancelReason, setCancelReason] = useState(CANCEL_REASONS[0].title);
+  const [cancelNotes, setCancelNotes] = useState('');
+  const [cancelling, setCancelling] = useState(false);
 
   if (!booking) {
     return (
@@ -107,9 +147,35 @@ export function BookingDetailScreen({
     setCancelSheet(true);
   };
 
-  const confirmCancel = () => {
-    cancelBooking(booking.id);
-    setCancelSheet(false);
+  const confirmCancel = async () => {
+    setCancelling(true);
+    try {
+      const saved = await cancelBooking(booking.id, {
+        reason: cancelReason,
+        notes: cancelNotes.trim() || undefined,
+      });
+      if (saved) setFresh(saved);
+      setCancelSheet(false);
+      Toast.show({type: 'success', text1: 'Booking cancelled'});
+    } catch (err) {
+      setCancelSheet(false);
+      // 400 here is "This booking is already cancelled" — the booking is in
+      // the state the user wanted, so say so instead of showing a failure.
+      const alreadyCancelled = classifyError(err) === 'validation';
+      Toast.show({
+        type: alreadyCancelled ? 'info' : 'error',
+        text1: alreadyCancelled
+          ? 'Already cancelled'
+          : "Couldn't cancel your booking",
+        text2: apiErrorMessage(err, 'Please try again in a moment.'),
+      });
+      if (!alreadyCancelled) {
+        // Re-sync so the optimistic 'cancelled' badge doesn't lie.
+        fetchBooking(booking.id).then(b => b && setFresh(b));
+      }
+    } finally {
+      setCancelling(false);
+    }
   };
 
   const onRebook = () => {
@@ -122,8 +188,12 @@ export function BookingDetailScreen({
     Linking.openURL(`https://www.google.com/maps/search/?api=1&query=${query}`).catch(() => {});
   };
 
+  // Branches carry a real `phone` once hydrateBranches() has run; the shared
+  // group line is only a fallback.
+  const branchPhone = branchByKey(booking.branch).phone ?? BRANCH_PHONE_FALLBACK;
+
   const callBranch = () => {
-    Linking.openURL(`tel:${BRANCH_PHONE}`).catch(() => {});
+    Linking.openURL(`tel:${branchPhone}`).catch(() => {});
   };
 
   return (
@@ -148,8 +218,22 @@ export function BookingDetailScreen({
             branchName={booking.branchName}
           />
           <InfoRow icon="receipt-outline" label="BOOKING ID" value={`#${booking.id}`} />
-          <InfoRow icon="calendar-outline" label="DATE" value={booking.dateFull} />
-          <InfoRow icon="time-outline" label="TIME" value={booking.timeLabel} />
+          {/* Prefer the machine-readable date/time the backend now stores —
+              the labels can drift after a reschedule. */}
+          <InfoRow
+            icon="calendar-outline"
+            label="DATE"
+            value={booking.date ? formatBookingDate(booking.date) : booking.dateFull}
+          />
+          <InfoRow
+            icon="time-outline"
+            label="TIME"
+            value={
+              booking.time
+                ? `${booking.timeLabel} (${booking.time})`
+                : booking.timeLabel
+            }
+          />
           <InfoRow icon="people-outline" label="GUESTS" value={`${booking.guests} guests`} />
           <InfoRow
             icon="navigate-outline"
@@ -161,6 +245,36 @@ export function BookingDetailScreen({
             <InfoRow icon="document-text-outline" label="YOUR NOTE" value={`"${booking.note}"`} last />
           ) : null}
         </View>
+
+        {booking.status === 'cancelled' &&
+        (booking.cancellationReason || booking.cancelledAt) ? (
+          <View style={styles.card}>
+            {booking.cancellationReason ? (
+              <InfoRow
+                icon="help-circle-outline"
+                label="CANCELLATION REASON"
+                value={booking.cancellationReason}
+                last={!booking.cancellationNotes && !booking.cancelledAt}
+              />
+            ) : null}
+            {booking.cancellationNotes ? (
+              <InfoRow
+                icon="chatbox-ellipses-outline"
+                label="YOUR NOTES"
+                value={`"${booking.cancellationNotes}"`}
+                last={!booking.cancelledAt}
+              />
+            ) : null}
+            {booking.cancelledAt ? (
+              <InfoRow
+                icon="close-circle-outline"
+                label="CANCELLED ON"
+                value={formatTimestamp(booking.cancelledAt)}
+                last
+              />
+            ) : null}
+          </View>
+        ) : null}
 
         <View style={styles.actions}>
           <ActionButton icon="navigate-outline" label="Directions" onPress={openDirections} />
@@ -228,6 +342,16 @@ export function BookingDetailScreen({
             })}
           </View>
 
+          <TextInput
+            style={styles.cancelNotes}
+            value={cancelNotes}
+            onChangeText={setCancelNotes}
+            multiline
+            placeholder="Anything else we should know? (optional)"
+            placeholderTextColor={colors.text.tertiary}
+            textAlignVertical="top"
+          />
+
           <View style={styles.cancelActions}>
             <Pressable
               style={styles.keepBtn}
@@ -236,10 +360,14 @@ export function BookingDetailScreen({
               <Text style={styles.keepText}>Keep my booking</Text>
             </Pressable>
             <Pressable
-              style={styles.cancelAnywayBtn}
+              style={[styles.cancelAnywayBtn, cancelling && styles.cancelAnywayBusy]}
               onPress={confirmCancel}
-              accessibilityRole="button">
-              <Text style={styles.cancelAnywayText}>Cancel anyway</Text>
+              disabled={cancelling}
+              accessibilityRole="button"
+              accessibilityState={{disabled: cancelling, busy: cancelling}}>
+              <Text style={styles.cancelAnywayText}>
+                {cancelling ? 'Cancelling…' : 'Cancel anyway'}
+              </Text>
             </Pressable>
           </View>
         </View>
@@ -416,6 +544,19 @@ const styles = StyleSheet.create({
     color: colors.text.onButton,
     marginTop: 2,
   },
+  cancelNotes: {
+    minHeight: 64,
+    marginTop: 16,
+    borderRadius: radius.card,
+    borderWidth: 1,
+    borderColor: 'rgba(28,35,48,0.15)',
+    backgroundColor: colors.brand.white,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    fontFamily: fontFamily.bodyRegular,
+    fontSize: 13,
+    color: colors.brand.navy,
+  },
   cancelActions: {
     flexDirection: 'row',
     gap: 12,
@@ -447,6 +588,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  cancelAnywayBusy: {opacity: 0.6},
   cancelAnywayText: {
     fontFamily: fontFamily.bodyBold,
     fontSize: 13,

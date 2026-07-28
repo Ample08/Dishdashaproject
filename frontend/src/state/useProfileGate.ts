@@ -1,6 +1,5 @@
 import {useCallback} from 'react';
 import {useNavigation} from '@react-navigation/native';
-import Toast from 'react-native-toast-message';
 import type {RootStackNavigationProp} from '../navigation/types';
 import {useAuth} from './AuthContext';
 
@@ -10,8 +9,9 @@ import {useAuth} from './AuthContext';
  * profile (name + email + date of birth).
  *
  * `requireProfile(action)` runs `action` when the profile is complete, and
- * otherwise nudges the user to Profile Setup. Saving there sends them straight
- * back to the screen they were on, so they can retry immediately.
+ * otherwise pushes the Edit-account-details screen (NOT the Profile Setup
+ * onboarding form — these users are already signed in). Saving there sends them
+ * straight back to the screen they were on, so they can retry immediately.
  *
  * Usage:
  *   const requireProfile = useProfileGate();
@@ -27,12 +27,9 @@ export function useProfileGate() {
         action();
         return;
       }
-      Toast.show({
-        type: 'info',
-        text1: 'Just one step first',
-        text2: message,
-      });
-      navigation.navigate('ProfileSetup', {gated: true});
+      // No toast here — EditProfile shows the same reason as a banner, and a
+      // global toast lingered across screens ("Just one step first" stuck).
+      navigation.navigate('EditProfile', {reason: message});
     },
     [profileComplete, navigation],
   );

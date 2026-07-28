@@ -31,6 +31,8 @@ export type RootStackParamList = {
     | {sso?: boolean; prefill?: ProfilePrefill; gated?: boolean}
     | undefined;
   Location: undefined;
+  /** Manage saved addresses; `picking` turns the rows into a chooser. */
+  SavedAddresses: {picking?: boolean} | undefined;
   Notifications: undefined;
   WelcomeCelebration: undefined;
   WelcomeVoucher: {userName?: string} | undefined;
@@ -41,8 +43,14 @@ export type RootStackParamList = {
   Cart: undefined;
   Payment: undefined;
   OrderSuccess: undefined;
-  OrderStatus: undefined;
+  /** `ref` opens a specific order (e.g. from My Orders); omit for the live one. */
+  OrderStatus: {ref?: string} | undefined;
   MyOrders: undefined;
+  /**
+   * Account-details edit, pushed by the profile gate. `reason` explains why the
+   * user landed here; saving returns them to the screen they came from.
+   */
+  EditProfile: {reason?: string} | undefined;
 
   // Reservation flow (40a → 45) + booking management (46)
   NewReservation: undefined;

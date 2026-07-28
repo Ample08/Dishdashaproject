@@ -84,7 +84,13 @@ export function MyOrdersScreen({navigation}: RootStackScreenProps<'MyOrders'>) {
             {paddingBottom: insets.bottom + 24},
           ]}>
           {orders.map(order => (
-            <OrderCard key={order.id} order={order} />
+            <OrderCard
+              key={order.id}
+              order={order}
+              onPress={() =>
+                navigation.navigate('OrderStatus', {ref: order.id})
+              }
+            />
           ))}
         </ScrollView>
       )}
@@ -92,11 +98,21 @@ export function MyOrdersScreen({navigation}: RootStackScreenProps<'MyOrders'>) {
   );
 }
 
-function OrderCard({order}: {order: ActiveOrder}) {
+function OrderCard({
+  order,
+  onPress,
+}: {
+  order: ActiveOrder;
+  onPress: () => void;
+}) {
   const brand = BRANDS[order.brand];
   const meta = STATUS_META[order.status];
   return (
-    <View style={styles.card}>
+    <Pressable
+      style={({pressed}) => [styles.card, pressed && styles.cardPressed]}
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={`Track order ${order.id}`}>
       <View style={styles.cardHead}>
         <Text style={styles.brand}>
           {brand?.name ?? order.brand}
@@ -114,9 +130,10 @@ function OrderCard({order}: {order: ActiveOrder}) {
         <View style={styles.totalRow}>
           <Dirham size={12} color={colors.text.primary} />
           <Text style={styles.total}>{order.total.toFixed(2)}</Text>
+          <Icon name="chevron-forward" size={16} color={colors.text.tertiary} />
         </View>
       </View>
-    </View>
+    </Pressable>
   );
 }
 
@@ -143,6 +160,7 @@ const styles = StyleSheet.create({
     paddingVertical: 14,
     gap: 8,
   },
+  cardPressed: {opacity: 0.7},
   cardHead: {
     flexDirection: 'row',
     alignItems: 'center',

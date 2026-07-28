@@ -13,19 +13,31 @@ import Icon from 'react-native-vector-icons/Ionicons';
 import Svg, {Defs, LinearGradient, Rect, Stop} from 'react-native-svg';
 import {Confetti} from '../../components/Confetti';
 import {Shimmer} from '../../components/Shimmer';
-import {EXPERIENCES, LOYALTY_BOOKINGS, loyaltyColors} from '../../data/loyalty';
+import {loyaltyColors} from '../../data/loyalty';
 import type {RootStackScreenProps} from '../../navigation/types';
+import {useLoyalty} from '../../state/LoyaltyContext';
 import {colors, fontFamily} from '../../theme';
 
-/** 36 - Experience Booked: confetti enter state settling into booking summary. */
+/**
+ * 36 · Experience Booked — confetti enter state settling into the booking
+ * summary. Reads the real booking from LoyaltyContext (`lastBooking`, set by
+ * the POST /loyalty/experiences/{key}/book response) rather than the old
+ * static LOYALTY_BOOKINGS fixture.
+ */
 export function ExperienceBookedScreen({
   navigation,
   route,
 }: RootStackScreenProps<'ExperienceBooked'>) {
   const insets = useSafeAreaInsets();
-  const exp = EXPERIENCES.find(e => e.id === route.params.experienceId);
+  const {getExperience, lastBooking, loyaltyBookings} = useLoyalty();
+  const exp = getExperience(route.params.experienceId);
+
+  // `lastBooking` is the booking we just made; fall back to the newest
+  // upcoming booking for this experience if the screen is reached cold.
   const booking =
-    LOYALTY_BOOKINGS.find(item => item.title === exp?.title) ?? LOYALTY_BOOKINGS[0];
+    lastBooking ??
+    loyaltyBookings.find(item => item.title === exp?.title) ??
+    null;
 
   return (
     <View style={styles.root}>
@@ -49,15 +61,32 @@ export function ExperienceBookedScreen({
         </Animated.View>
 
         <Animated.View entering={FadeInDown.delay(280).duration(700)} style={styles.card}>
-          <Text style={styles.cardTitle}>{exp?.title ?? booking.title}</Text>
+          <Text style={styles.cardTitle}>
+            {exp?.title ?? booking?.title ?? 'Your experience'}
+          </Text>
           <View style={styles.cardDivider} />
-          <DetailRow label="Booking ID" value={booking.bookingId} />
-          <DetailRow label="Branch" value={`${booking.brand} · ${booking.location}`} />
-          <DetailRow label="Date" value={booking.date} />
-          <DetailRow label="Time" value={booking.time} />
-          <DetailRow label="Guests" value={String(booking.guests)} />
-          <View style={styles.cardDivider} />
-          <DetailRow label="Points deducted" value={`${booking.points} pts`} strong />
+          {booking ? (
+            <>
+              <DetailRow label="Booking ID" value={booking.bookingId} />
+              <DetailRow
+                label="Branch"
+                value={`${booking.brand} · ${booking.location}`}
+              />
+              <DetailRow label="Date" value={booking.date} />
+              {booking.time ? <DetailRow label="Time" value={booking.time} /> : null}
+              <DetailRow label="Guests" value={String(booking.guests)} />
+              <View style={styles.cardDivider} />
+              <DetailRow
+                label="Points deducted"
+                value={`${booking.points} pts`}
+                strong
+              />
+            </>
+          ) : (
+            <Text style={styles.emptyText}>
+              Your booking is confirmed. Open My Bookings for the full details.
+            </Text>
+          )}
         </Animated.View>
       </ScrollView>
 
@@ -173,6 +202,12 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: colors.brand.white,
     textAlign: 'right',
+  },
+  emptyText: {
+    fontFamily: fontFamily.bodyRegular,
+    fontSize: 12,
+    lineHeight: 18,
+    color: 'rgba(255,255,255,0.7)',
   },
   detailStrong: {
     fontFamily: fontFamily.bodyBlack,

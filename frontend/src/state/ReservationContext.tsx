@@ -20,6 +20,7 @@ import {
 } from '../data/reservations';
 import {useAuth} from './AuthContext';
 import * as reservationApi from '../services/reservationService';
+import {apiErrorMessage, classifyError} from '../services/api';
 
 /**
  * Reservation state shared across the booking flow
@@ -34,8 +35,10 @@ export type ReservationDraft = {
   guests: number;
   dateLabel: string | null; // 'Fri, Jun 12'
   dateFull: string | null; // 'Friday, Jun 12 · 2026'
+  /** Machine-readable date 'YYYY-MM-DD' — required for the capacity check. */
+  date: string | null;
   segment: TimeSegment;
-  time: string | null; // 24h slot label e.g. '19:30'
+  time: string | null; // 24h slot start e.g. '19:30'
   note: string;
 };
 
@@ -47,6 +50,7 @@ const EMPTY_DRAFT: ReservationDraft = {
   guests: MIN_GUESTS,
   dateLabel: null,
   dateFull: null,
+  date: null,
   segment: 'Dinner',
   time: null,
   note: '',
@@ -82,8 +86,13 @@ type ReservationValue = {
   resetDraft: () => void;
   getBooking: (id: string) => Booking | undefined;
   /** Commit the current draft as an 'awaiting' booking; returns the new record. */
-  createBooking: () => Booking;
-  cancelBooking: (id: string) => void;
+  /** Rejects when the server refuses the slot, so callers must await it. */
+  createBooking: () => Promise<Booking>;
+  /** Cancels and records the reason collected on the Booking Detail sheet. */
+  cancelBooking: (
+    id: string,
+    detail?: {reason?: string; notes?: string},
+  ) => Promise<Booking | null>;
   modifyBooking: (id: string, patch: Partial<Booking>) => void;
 };
 
@@ -124,7 +133,14 @@ export function ReservationProvider({children}: {children: React.ReactNode}) {
     [bookings],
   );
 
-  const createBooking = useCallback((): Booking => {
+  /**
+   * Submit the drafted reservation.
+   *
+   * Awaits the server so a refused slot ("Fully booked") can't land the user on
+   * the success screen. The optimistic row is rolled back on a 400; a network
+   * failure keeps it and syncs later.
+   */
+  const createBooking = useCallback(async (): Promise<Booking> => {
     const branch = draft.branch ?? 'dubai-mall';
     const booking: Booking = {
       id: nextBookingId(branch),
@@ -134,6 +150,8 @@ export function ReservationProvider({children}: {children: React.ReactNode}) {
       dateLabel: draft.dateLabel ?? 'Fri, Jun 12',
       dateFull: draft.dateFull ?? 'Friday, Jun 12 · 2026',
       timeLabel: draft.time ? to12h(draft.time) : '7:00 PM',
+      date: draft.date ?? undefined,
+      time: draft.time ?? undefined,
       guests: draft.guests,
       seatingLabel: seatingLabel(draft.seating, draft.shisha),
       note: draft.note.trim() || undefined,
@@ -141,47 +159,77 @@ export function ReservationProvider({children}: {children: React.ReactNode}) {
     };
     setBookings(prev => [booking, ...prev]);
 
-    // Persist to the backend (best-effort). If it succeeds, adopt the
-    // server record (real booking_ref) so detail/cancel stay in sync.
-    reservationApi
-      .createBooking({
+    try {
+      const saved = await reservationApi.createBooking({
         restaurant: booking.restaurant,
         branch: booking.branch,
         branchName: booking.branchName,
         dateLabel: booking.dateLabel,
         dateFull: booking.dateFull,
         timeLabel: booking.timeLabel,
+        // Without these two the backend skips the capacity check entirely.
+        date: booking.date,
+        time: booking.time,
         guests: booking.guests,
         seatingLabel: booking.seatingLabel,
         note: booking.note,
-      })
-      .then(saved => {
-        console.log('[Reservation] booking created on backend:', saved.id);
-        setBookings(prev => prev.map(b => (b.id === booking.id ? saved : b)));
-        Toast.show({
-          type: 'success',
-          text1: 'Reservation submitted successfully',
-          text2: `Ref ${saved.id} · we'll confirm shortly.`,
-        });
-      })
-      .catch(() => {
-        Toast.show({
-          type: 'info',
-          text1: 'Saved offline',
-          text2: "We'll sync your reservation once you're back online.",
-        });
       });
 
-    return booking;
+      // Adopt the server record (real booking_ref) so detail/cancel stay in sync.
+      setBookings(prev => prev.map(b => (b.id === booking.id ? saved : b)));
+      Toast.show({
+        type: 'success',
+        text1: 'Reservation submitted successfully',
+        text2: `Ref ${saved.id} · we'll confirm shortly.`,
+      });
+      return saved;
+    } catch (err) {
+      // A 400 means the server refused the slot ("Fully booked" / outside
+      // opening hours). Drop the optimistic row and rethrow so the caller
+      // stays put instead of showing a success screen for a booking that
+      // does not exist.
+      if (classifyError(err) === 'validation') {
+        setBookings(prev => prev.filter(b => b.id !== booking.id));
+        Toast.show({
+          type: 'error',
+          text1: 'That table just went',
+          text2: apiErrorMessage(err, 'This time slot is no longer available'),
+        });
+        throw err;
+      }
+
+      // Offline: keep the optimistic row and let the user carry on.
+      Toast.show({
+        type: 'info',
+        text1: 'Saved offline',
+        text2: "We'll sync your reservation once you're back online.",
+      });
+      return booking;
+    }
   }, [draft]);
 
   const setStatus = (id: string, status: BookingStatus) =>
     setBookings(prev => prev.map(b => (b.id === id ? {...b, status} : b)));
 
-  const cancelBooking = useCallback((id: string) => {
-    setStatus(id, 'cancelled');
-    reservationApi.cancelBooking(id).catch(() => {});
-  }, []);
+  /**
+   * Cancels optimistically, then persists with the reason/notes the Booking
+   * Detail sheet collected. Rethrows so the screen can show the server message
+   * (e.g. 400 "This booking is already cancelled").
+   */
+  const cancelBooking = useCallback(
+    async (
+      id: string,
+      detail?: {reason?: string; notes?: string},
+    ): Promise<Booking | null> => {
+      // Optimistic: a 400 here means "already cancelled", so the local state
+      // is right either way and there is nothing to roll back.
+      setStatus(id, 'cancelled');
+      const saved = await reservationApi.cancelBooking(id, detail ?? {});
+      setBookings(prev => prev.map(b => (b.id === id ? saved : b)));
+      return saved;
+    },
+    [],
+  );
 
   const modifyBooking = useCallback((id: string, patch: Partial<Booking>) => {
     setBookings(prev => prev.map(b => (b.id === id ? {...b, ...patch} : b)));
@@ -190,6 +238,11 @@ export function ReservationProvider({children}: {children: React.ReactNode}) {
         guests: patch.guests,
         note: patch.note,
         timeLabel: patch.timeLabel,
+        dateLabel: patch.dateLabel,
+        // Rescheduling only re-checks capacity when the machine-readable
+        // fields are present.
+        date: patch.date,
+        time: patch.time,
       })
       .catch(() => {});
   }, []);

@@ -185,6 +185,13 @@ export function SignInScreen({navigation}: Props) {
 
               <OrDivider />
 
+              {/*
+                Social sign-in. Handoff does the actual POST to
+                /api/app/auth/{google|apple}. NOTE: with the backend in its
+                default SOCIAL_AUTH_MODE=mock there is no real OAuth — no
+                native SDK is installed, so no id_token is ever produced.
+                See the TODO in HandoffScreen before shipping.
+              */}
               <SocialButton
                 label="Continue with Google"
                 icon={<GoogleLogo size={22} />}
@@ -195,6 +202,12 @@ export function SignInScreen({navigation}: Props) {
                 icon={<AppleLogo size={22} />}
                 onPress={() => navigation.navigate('Handoff', {provider: 'apple'})}
               />
+              {__DEV__ ? (
+                <Text style={styles.devNote}>
+                  Dev build: social sign-in runs against the backend's mock mode
+                  and is not verified with the provider.
+                </Text>
+              ) : null}
 
               <OutlineButton label="Use Face / Touch ID" radius={12} onPress={onBiometric} />
 
@@ -263,6 +276,13 @@ const styles = StyleSheet.create({
     fontFamily: fontFamily.bodyRegular,
     fontSize: 11,
     color: colors.text.tertiary,
+    textAlign: 'center',
+  },
+  devNote: {
+    width: '100%',
+    fontFamily: fontFamily.bodyRegular,
+    fontSize: 10,
+    color: colors.status.error,
     textAlign: 'center',
   },
   sheetTitle: {

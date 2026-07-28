@@ -1,14 +1,42 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { NavLink, useLocation } from 'react-router-dom'
 import { APP_SHORT } from '../../config/app.js'
-import { navFor } from '../../config/roles.js'
+import { navFor, can } from '../../config/roles.js'
 import { useAuth } from '../../context/AuthContext.jsx'
-import { scopeOrders, ACTIVE_ORDER_STATUSES } from '../../data/db.js'
+import * as ordersApi from '../../api/orders.js'
+
+const REFRESH_MS = 60000
 
 export default function Sidebar({ isOpen, onClose }) {
   const { user } = useAuth()
   const nav = navFor(user)
-  const pendingCount = scopeOrders(user).filter((o) => ACTIVE_ORDER_STATUSES.includes(o.status)).length
+
+  // Live count of orders still waiting on the kitchen. This used to be derived
+  // from the mock dataset, so the badge never changed.
+  const [pendingCount, setPendingCount] = useState(0)
+
+  useEffect(() => {
+    if (!can(user, 'orders')) return undefined
+
+    let cancelled = false
+    const load = () => {
+      ordersApi
+        .listOrders({ status: 'new', limit: 1 })
+        .then((res) => {
+          if (!cancelled) setPendingCount(res.pagination?.total ?? 0)
+        })
+        .catch(() => {
+          // A badge is not worth surfacing an error for — leave the last count.
+        })
+    }
+
+    load()
+    const id = setInterval(load, REFRESH_MS)
+    return () => {
+      cancelled = true
+      clearInterval(id)
+    }
+  }, [user])
 
   return (
     <aside className={`sidebar ${isOpen ? 'open' : ''}`}>

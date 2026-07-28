@@ -27,28 +27,35 @@ api.interceptors.request.use(config => {
   if (authToken) {
     config.headers['access-token'] = authToken;
   }
-  // Dev trace so you can see every API call in the Metro console (remove later).
-  const method = (config.method ?? 'get').toUpperCase();
-  console.log(`[API →] ${method} ${config.url}`, config.data ?? config.params ?? '');
+  // Dev-only trace. Gated on __DEV__ so request bodies (OTP codes, card
+  // details, tokens) never reach a production log.
+  if (__DEV__) {
+    const method = (config.method ?? 'get').toUpperCase();
+    console.log(`[API →] ${method} ${config.url}`, config.data ?? config.params ?? '');
+  }
   return config;
 });
 
 api.interceptors.response.use(
   response => {
-    const method = (response.config.method ?? 'get').toUpperCase();
-    console.log(
-      `[API ✓ ${response.status}] ${method} ${response.config.url}`,
-      response.data?.data ?? response.data,
-    );
+    if (__DEV__) {
+      const method = (response.config.method ?? 'get').toUpperCase();
+      console.log(
+        `[API ✓ ${response.status}] ${method} ${response.config.url}`,
+        response.data?.data ?? response.data,
+      );
+    }
     return response;
   },
   error => {
-    const cfg = error?.config ?? {};
-    const method = (cfg.method ?? 'get').toUpperCase();
-    console.log(
-      `[API ✗ ${error?.response?.status ?? 'network'}] ${method} ${cfg.url}`,
-      error?.response?.data ?? error?.message,
-    );
+    if (__DEV__) {
+      const cfg = error?.config ?? {};
+      const method = (cfg.method ?? 'get').toUpperCase();
+      console.log(
+        `[API ✗ ${error?.response?.status ?? 'network'}] ${method} ${cfg.url}`,
+        error?.response?.data ?? error?.message,
+      );
+    }
     return Promise.reject(error);
   },
 );
@@ -60,7 +67,15 @@ export function unwrap<T = any>(response: {data: {data: T}}): T {
 
 /** Human-readable message from an axios error (backend sends { message }). */
 export function apiErrorMessage(error: any, fallback = 'Something went wrong'): string {
-  return error?.response?.data?.message ?? error?.message ?? fallback;
+  const data = error?.response?.data;
+  const firstError = Array.isArray(data?.errors) ? data.errors[0] : undefined;
+  return (
+    firstError?.message ??
+    data?.message ??
+    data?.error ??
+    error?.message ??
+    fallback
+  );
 }
 
 /**

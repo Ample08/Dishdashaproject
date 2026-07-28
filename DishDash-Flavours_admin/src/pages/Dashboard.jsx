@@ -4,7 +4,7 @@ import { useAuth } from '../context/AuthContext.jsx'
 import { money } from '../config/app.js'
 import KPICard from '../components/ui/KPICard.jsx'
 import { DonutChart } from '../components/ui/Charts.jsx'
-import { orderStatusMeta } from '../data/db.js'
+import { orderStatusMeta } from '../config/orderStatus.js'
 import * as reportsApi from '../api/reports.js'
 import * as ordersApi from '../api/orders.js'
 
@@ -100,7 +100,7 @@ export default function Dashboard() {
             <div><h3>Reservations</h3><div className="sub">Table bookings snapshot</div></div>
             <Link to="/reservations" className="link-more">View all <i className="las la-arrow-right" /></Link>
           </div>
-          <div className="kpi-grid" style={{ gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+          <div className="kpi-grid cols-2" style={{ gap: 12 }}>
             <div className="kpi-card"><div className="kpi-top"><span className="kpi-ic info"><i className="las la-calendar-check" /></span></div><div className="kpi-value">{o.reservations?.total ?? 0}</div><div className="kpi-label">Total Bookings</div></div>
             <div className="kpi-card"><div className="kpi-top"><span className="kpi-ic warn"><i className="las la-clock" /></span></div><div className="kpi-value">{o.reservations?.pending ?? 0}</div><div className="kpi-label">Awaiting Confirm</div></div>
           </div>
@@ -140,7 +140,7 @@ export default function Dashboard() {
             <div><h3>Revenue by Brand</h3><div className="sub">From completed orders</div></div>
             <Link to="/reports" className="link-more">Reports <i className="las la-arrow-right" /></Link>
           </div>
-          <div className="grid-gap" style={{ gridTemplateColumns: '1fr 1fr', display: 'grid' }}>
+          <div className="grid-gap auto-grid">
             {brands.map((b) => (
               <div key={b.brand} className="flex-between" style={{ padding: '14px 16px', border: '1px solid var(--border)', borderRadius: 'var(--radius)', background: 'var(--surface-soft)' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>

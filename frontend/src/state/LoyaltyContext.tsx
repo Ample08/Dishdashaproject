@@ -7,9 +7,6 @@ import React, {
   useState,
 } from 'react';
 import {
-  nextTier,
-  tierForPoints,
-  tierProgress,
   type Experience,
   type LoyaltyBooking,
   type PointEntry,
@@ -18,17 +15,49 @@ import {
 } from '../data/loyalty';
 import Toast from 'react-native-toast-message';
 import {useAuth} from './AuthContext';
+import {apiErrorMessage} from '../services/api';
 import * as loyaltyApi from '../services/loyaltyService';
+import {fetchTiers, tierPerk, type LoyaltyTier} from '../services/contentService';
+
+/** Adapt an API tier to the view-model the loyalty UI components expect. */
+function toViewTier(tier: LoyaltyTier | null): Tier {
+  if (!tier) {
+    return {key: 'taste', name: 'Member', color: '#E5B870', min: 0, perk: null};
+  }
+  return {
+    key: tier.tier_key,
+    name: tier.name,
+    color: tier.color ?? '#E5B870',
+    min: tier.min_points,
+    perk: tierPerk(tier),
+  };
+}
 
 /**
  * Loyalty state — points/tier, vouchers and the celebration generator.
- * Demo balance defaults to a Savor member (1,550 pts) matching the Figma home.
+ * Points, tier, thresholds and progress all come from
+ * `GET /api/app/loyalty/summary` + `/tiers`; nothing is derived locally.
  */
 type LoyaltyValue = {
   points: number;
+  /** Current tier as a view-model (adapted from the API tier). */
   tier: Tier;
   next: Tier | null;
+  /** 0–1 within the current tier band (from the server's progress_pct). */
   progress: number;
+  /** Raw API tier for the current member, null until the summary lands. */
+  apiTier: LoyaltyTier | null;
+  apiNextTier: LoyaltyTier | null;
+  pointsToNext: number;
+  /** 0–100, straight from the server. */
+  progressPct: number;
+  /** Full admin-managed tier ladder (GET /loyalty/tiers). */
+  tiers: LoyaltyTier[];
+  tiersLoading: boolean;
+  tiersError: string | null;
+  summaryError: string | null;
+  /** Re-fetch the tier ladder + the member's summary (retry affordance). */
+  refreshTiers: () => void;
   vouchers: Voucher[];
   /** Whether the first-time tier coach mark has been dismissed this session. */
   coachSeen: boolean;
@@ -47,13 +76,19 @@ type LoyaltyValue = {
   loyaltyBookings: LoyaltyBooking[];
   /** True once loyalty lists have been fetched at least once. */
   loaded: boolean;
+  /** The booking created by the most recent {@link bookExperience} call. */
+  lastBooking: LoyaltyBooking | null;
   getExperience: (id: string) => Experience | undefined;
   /**
-   * Book an experience by id. Checks the balance (SRS §11.3), deducts points,
-   * persists to the backend, and rolls back on failure. Resolves true on
-   * success, false if blocked or the API failed.
+   * Book an experience by id for a specific slot. Deducts points optimistically,
+   * persists to the backend, and rolls back on failure. The backend rejects
+   * with 400 for insufficient points / full slot / slot not offered / inactive
+   * experience — that message is returned so the screen can surface it.
    */
-  bookExperience: (experienceId: string) => Promise<boolean>;
+  bookExperience: (
+    experienceId: string,
+    slot?: loyaltyApi.BookExperienceInput,
+  ) => Promise<{ok: boolean; message?: string}>;
 };
 
 const LoyaltyContext = createContext<LoyaltyValue | null>(null);
@@ -68,6 +103,43 @@ export function LoyaltyProvider({children}: {children: React.ReactNode}) {
   const [loyaltyBookings, setLoyaltyBookings] = useState<LoyaltyBooking[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [coachSeen, setCoachSeen] = useState(false);
+  const [lastBooking, setLastBooking] = useState<LoyaltyBooking | null>(null);
+
+  // Tier state — all server-owned (no client-side threshold table).
+  const [tiers, setTiers] = useState<LoyaltyTier[]>([]);
+  const [tiersLoading, setTiersLoading] = useState(true);
+  const [tiersError, setTiersError] = useState<string | null>(null);
+  const [apiTier, setApiTier] = useState<LoyaltyTier | null>(null);
+  const [apiNextTier, setApiNextTier] = useState<LoyaltyTier | null>(null);
+  const [pointsToNext, setPointsToNext] = useState(0);
+  const [progressPct, setProgressPct] = useState(0);
+  const [summaryError, setSummaryError] = useState<string | null>(null);
+  const [tierNonce, setTierNonce] = useState(0);
+
+  const refreshTiers = useCallback(() => setTierNonce(n => n + 1), []);
+
+  // The tier ladder is public content (api-key only) — load it regardless of
+  // sign-in state so the Membership Tiers screen works signed out too.
+  useEffect(() => {
+    let cancelled = false;
+    setTiersLoading(true);
+    setTiersError(null);
+    fetchTiers()
+      .then(list => {
+        if (!cancelled) setTiers(list);
+      })
+      .catch(err => {
+        if (!cancelled) {
+          setTiersError(apiErrorMessage(err, 'Could not load membership tiers.'));
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setTiersLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [tierNonce]);
 
   // Hydrate all loyalty data from the API once signed in. Signed out → empty.
   useEffect(() => {
@@ -77,16 +149,32 @@ export function LoyaltyProvider({children}: {children: React.ReactNode}) {
       setExperiences([]);
       setPointHistory([]);
       setLoyaltyBookings([]);
+      setApiTier(null);
+      setApiNextTier(null);
+      setPointsToNext(0);
+      setProgressPct(0);
+      setSummaryError(null);
+      setLastBooking(null);
       setLoaded(false);
       return;
     }
     let cancelled = false;
+    setSummaryError(null);
     loyaltyApi
       .fetchSummary()
       .then(s => {
-        if (!cancelled && typeof s.points === 'number') setPoints(s.points);
+        if (cancelled) return;
+        setPoints(s.points);
+        setApiTier(s.tier);
+        setApiNextTier(s.next_tier);
+        setPointsToNext(s.points_to_next);
+        setProgressPct(s.progress_pct);
       })
-      .catch(() => {});
+      .catch(err => {
+        if (!cancelled) {
+          setSummaryError(apiErrorMessage(err, 'Could not load your points.'));
+        }
+      });
     loyaltyApi
       .fetchVouchers()
       .then(list => {
@@ -117,7 +205,7 @@ export function LoyaltyProvider({children}: {children: React.ReactNode}) {
     return () => {
       cancelled = true;
     };
-  }, [token]);
+  }, [token, tierNonce]);
 
   const dismissCoach = useCallback(() => setCoachSeen(true), []);
 
@@ -171,19 +259,23 @@ export function LoyaltyProvider({children}: {children: React.ReactNode}) {
   );
 
   const bookExperience = useCallback(
-    async (experienceId: string): Promise<boolean> => {
+    async (
+      experienceId: string,
+      slot?: loyaltyApi.BookExperienceInput,
+    ): Promise<{ok: boolean; message?: string}> => {
       const exp = experiences.find(e => e.id === experienceId);
-      if (!exp) return false;
+      if (!exp) return {ok: false, message: 'Experience unavailable.'};
 
-      // SRS §11.3 — real-time balance check before spending points.
+      // SRS §11.3 — local pre-check for instant feedback. The backend
+      // re-validates points, slot capacity and availability and is the
+      // authority; its 400 message is surfaced below.
       if (points < exp.pts) {
-        Toast.show({
-          type: 'info',
-          text1: 'Not enough points',
-          text2: `You need ${(exp.pts - points).toLocaleString()} more points to book this.`,
-        });
-        return false;
+        const message = `You need ${(exp.pts - points).toLocaleString()} more points to book this.`;
+        Toast.show({type: 'info', text1: 'Not enough points', text2: message});
+        return {ok: false, message};
       }
+
+      const guests = slot?.guests ?? 2;
 
       // Optimistic: add the booking + deduct points locally, then persist.
       const optimistic: LoyaltyBooking = {
@@ -191,40 +283,53 @@ export function LoyaltyProvider({children}: {children: React.ReactNode}) {
         bookingId: 'PENDING',
         brand: exp.brand,
         title: exp.title,
-        dateLabel: 'Upcoming',
-        date: 'Upcoming',
-        time: '',
+        dateLabel: slot?.dateLabel ?? 'Upcoming',
+        date: slot?.dateLabel ?? 'Upcoming',
+        time: slot?.time ?? '',
         location: exp.location,
         address: exp.location,
-        guests: 2,
+        guests,
         points: exp.pts,
-        inDays: 7,
+        inDays: slot?.inDays ?? 7,
         status: 'upcoming',
       };
       setLoyaltyBookings(prev => [optimistic, ...prev]);
       setPoints(prev => Math.max(0, prev - exp.pts));
 
       try {
-        const saved = await loyaltyApi.bookExperience(experienceId);
+        const saved = await loyaltyApi.bookExperience(experienceId, slot);
         setLoyaltyBookings(prev =>
           prev.map(b => (b.id === optimistic.id ? saved : b)),
         );
+        setLastBooking(saved);
+        // Points/tier moved server-side — pull the authoritative balance back.
+        loyaltyApi
+          .fetchSummary()
+          .then(s => {
+            setPoints(s.points);
+            setApiTier(s.tier);
+            setApiNextTier(s.next_tier);
+            setPointsToNext(s.points_to_next);
+            setProgressPct(s.progress_pct);
+          })
+          .catch(() => {});
         Toast.show({
           type: 'success',
           text1: 'Experience booked',
           text2: `${exp.pts.toLocaleString()} points redeemed.`,
         });
-        return true;
-      } catch {
+        return {ok: true};
+      } catch (error) {
         // SRS §11.2 step 7 — full rollback, no points deducted.
         setLoyaltyBookings(prev => prev.filter(b => b.id !== optimistic.id));
         setPoints(prev => prev + exp.pts);
-        Toast.show({
-          type: 'error',
-          text1: 'Booking failed',
-          text2: 'No points were deducted. Please try again.',
-        });
-        return false;
+        // 400 = not enough points / slot full / slot not offered / inactive.
+        const message = apiErrorMessage(
+          error,
+          'No points were deducted. Please try again.',
+        );
+        Toast.show({type: 'error', text1: 'Booking failed', text2: message});
+        return {ok: false, message};
       }
     },
     [points, experiences],
@@ -233,9 +338,18 @@ export function LoyaltyProvider({children}: {children: React.ReactNode}) {
   const value = useMemo<LoyaltyValue>(
     () => ({
       points,
-      tier: tierForPoints(points),
-      next: nextTier(points),
-      progress: tierProgress(points),
+      tier: toViewTier(apiTier),
+      next: apiNextTier ? toViewTier(apiNextTier) : null,
+      progress: Math.min(1, Math.max(0, progressPct / 100)),
+      apiTier,
+      apiNextTier,
+      pointsToNext,
+      progressPct,
+      tiers,
+      tiersLoading,
+      tiersError,
+      summaryError,
+      refreshTiers,
       vouchers,
       coachSeen,
       dismissCoach,
@@ -247,11 +361,21 @@ export function LoyaltyProvider({children}: {children: React.ReactNode}) {
       pointHistory,
       loyaltyBookings,
       loaded,
+      lastBooking,
       getExperience,
       bookExperience,
     }),
     [
       points,
+      apiTier,
+      apiNextTier,
+      pointsToNext,
+      progressPct,
+      tiers,
+      tiersLoading,
+      tiersError,
+      summaryError,
+      refreshTiers,
       vouchers,
       coachSeen,
       dismissCoach,
@@ -263,6 +387,7 @@ export function LoyaltyProvider({children}: {children: React.ReactNode}) {
       pointHistory,
       loyaltyBookings,
       loaded,
+      lastBooking,
       getExperience,
       bookExperience,
     ],

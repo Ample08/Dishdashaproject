@@ -124,7 +124,13 @@ function CustomerDrawer({ id, fallback, canEdit, onClose, onChanged }) {
   useEffect(() => {
     let cancelled = false
     usersApi.getUser(id)
-      .then((res) => { if (!cancelled && res.data) setC(res.data) })
+      // GET /users/{id} wraps the customer as { user, orders, bookings, … };
+      // toggle-status returns the user flat. Merge whichever shape onto the row
+      // data so is_active / name / tier never blank out.
+      .then((res) => {
+        const u = res.data?.user || res.data
+        if (!cancelled && u) setC((prev) => ({ ...prev, ...u }))
+      })
       .catch(() => {}) // keep the row data we already have
     return () => { cancelled = true }
   }, [id])
@@ -133,15 +139,16 @@ function CustomerDrawer({ id, fallback, canEdit, onClose, onChanged }) {
     setBusy(true); setErr('')
     try {
       const res = await usersApi.toggleUserStatus(id)
-      if (res.data) setC(res.data)
+      const u = res.data?.user || res.data
+      if (u) setC((prev) => ({ ...prev, ...u }))
       onChanged?.()
     } catch (e) { setErr(e.apiMessage || 'Could not update status.') }
     finally { setBusy(false) }
   }
 
   return (
-    <div className="modal-overlay" onClick={onClose} style={{ justifyItems: 'end', padding: 0 }}>
-      <div className="modal" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 440, height: '100vh', maxHeight: '100vh', borderRadius: 0, animation: 'slideInRight 0.3s var(--ease) both' }}>
+    <div className="modal-overlay as-drawer" onClick={onClose}>
+      <div className="modal drawer" onClick={(e) => e.stopPropagation()}>
         <div className="modal-head">
           <div style={{ display: 'flex', alignItems: 'center', gap: 13 }}>
             <span className="avatar" style={{ width: 48, height: 48, fontSize: 17 }}>{initials(c.name)}</span>

@@ -19,80 +19,6 @@ function smoothPath(points) {
   return d
 }
 
-/* ---------- Area / line chart ---------- */
-export function AreaChart({ labels, series, height = 240 }) {
-  const uid = useId().replace(/:/g, '')
-  const W = 760
-  const H = height
-  const padL = 38
-  const padR = 16
-  const padT = 18
-  const padB = 28
-  const innerW = W - padL - padR
-  const innerH = H - padT - padB
-
-  const allValues = series.flatMap((s) => s.data)
-  const max = Math.max(...allValues) * 1.15
-  const min = 0
-  const xFor = (i, len) => padL + (innerW * i) / (len - 1)
-  const yFor = (v) => padT + innerH - (innerH * (v - min)) / (max - min)
-
-  const gridLines = 4
-
-  return (
-    <svg className="area-chart" viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Revenue chart">
-      <defs>
-        {series.map((s, i) => (
-          <linearGradient key={i} id={`area-${uid}-${i}`} x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor={s.color} stopOpacity="0.28" />
-            <stop offset="100%" stopColor={s.color} stopOpacity="0" />
-          </linearGradient>
-        ))}
-      </defs>
-
-      {/* grid */}
-      {Array.from({ length: gridLines + 1 }).map((_, i) => {
-        const y = padT + (innerH * i) / gridLines
-        const val = Math.round(max - (max / gridLines) * i)
-        return (
-          <g key={i}>
-            <line className="grid-line" x1={padL} y1={y} x2={W - padR} y2={y} strokeDasharray="3 5" />
-            <text className="axis-label" x={padL - 8} y={y + 3} textAnchor="end">{val}k</text>
-          </g>
-        )
-      })}
-
-      {/* x labels */}
-      {labels.map((lb, i) => (
-        <text key={i} className="axis-label" x={xFor(i, labels.length)} y={H - 8} textAnchor="middle">{lb}</text>
-      ))}
-
-      {/* series */}
-      {series.map((s, si) => {
-        const pts = s.data.map((v, i) => [xFor(i, s.data.length), yFor(v)])
-        const line = smoothPath(pts)
-        const area = `${line} L ${pts[pts.length - 1][0]},${padT + innerH} L ${pts[0][0]},${padT + innerH} Z`
-        return (
-          <g key={si} style={{ animation: `fadeIn 0.8s ease ${si * 0.15}s both` }}>
-            <path d={area} fill={`url(#area-${uid}-${si})`} />
-            <path
-              className="data-line"
-              d={line}
-              stroke={s.color}
-              style={{ strokeDasharray: 2000, strokeDashoffset: 2000, animation: `drawLine 1.4s var(--ease) ${si * 0.15}s forwards` }}
-            />
-            {pts.map((p, i) => (
-              <circle key={i} className="data-dot" cx={p[0]} cy={p[1]} r="3.5" fill="#fff" stroke={s.color} strokeWidth="2.5">
-                <title>{`${labels[i]}: ${s.data[i]}k`}</title>
-              </circle>
-            ))}
-          </g>
-        )
-      })}
-    </svg>
-  )
-}
-
 /* ---------- Donut chart ---------- */
 export function DonutChart({ segments, size = 190, thickness = 22, centerLabel = 'Total' }) {
   const total = segments.reduce((s, x) => s + x.value, 0)
@@ -102,7 +28,12 @@ export function DonutChart({ segments, size = 190, thickness = 22, centerLabel =
   let offset = 0
 
   return (
-    <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} role="img" aria-label="Order status breakdown">
+    <svg
+      viewBox={`0 0 ${size} ${size}`}
+      style={{ width: '100%', maxWidth: size, height: 'auto' }}
+      role="img"
+      aria-label="Order status breakdown"
+    >
       <circle cx={cx} cy={cx} r={r} fill="none" stroke="var(--cream-2)" strokeWidth={thickness} />
       {segments.map((seg, i) => {
         const frac = seg.value / total

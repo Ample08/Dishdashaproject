@@ -142,7 +142,7 @@ export default function Reservations() {
                         <td>
                           <div className="row-actions" style={{ alignItems: 'center' }}>
                             <select
-                              className="form-control" style={{ width: 'auto', padding: '4px 8px', fontSize: 12 }}
+                              className="form-control select-sm"
                               value={r.status} disabled={busy} onChange={(e) => changeStatus(r, e.target.value)}
                             >
                               {STATUS_OPTIONS.map((s) => <option key={s} value={s}>{STATUS_META[s].label}</option>)}

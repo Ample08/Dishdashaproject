@@ -175,16 +175,7 @@ export function VoucherCard({
         </View>
       </View>
 
-      {onRedeem && !used ? (
-        <Pressable
-          style={styles.redeemBtn}
-          onPress={onRedeem}
-          accessibilityRole="button"
-          accessibilityLabel="Redeem voucher">
-          <Icon name="ticket-outline" size={15} color={colors.brand.white} />
-          <Text style={styles.redeemBtnText}>Redeem now</Text>
-        </Pressable>
-      ) : null}
+      
     </View>
   );
 }

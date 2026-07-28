@@ -18,7 +18,13 @@ import type {RootStackScreenProps} from '../../navigation/types';
 import {useCart} from '../../state/CartContext';
 import {useOrders} from '../../state/OrderContext';
 import {useProfileGate} from '../../state/useProfileGate';
-import {createOrder} from '../../services/orderService';
+import {apiErrorMessage} from '../../services/api';
+import {
+  createOrderFromCart,
+  payOrder,
+  type PaymentMethod,
+  type PlacedOrder,
+} from '../../services/paymentService';
 import {colors, fontFamily, radius} from '../../theme';
 import { Coin } from '../../components';
 
@@ -26,31 +32,59 @@ import { Coin } from '../../components';
  * 25 · Payment (Figma 2015:2359)
  * Order recap + points-earn strip, a "PAY WITH" radio list (Apple Pay /
  * Google Pay / New card with inline card form), a security note and a sticky
- * pistachio "Pay · {total}" bar. Total = cart subtotal + static fees/VAT.
+ * pistachio "Pay · {total}" bar.
+ *
+ * Checkout is two server calls:
+ *   1. POST /api/app/orders {from_cart: true} — the backend builds the order
+ *      from the stored cart, applies the promo and empties the cart.
+ *   2. POST /api/app/orders/{ref}/pay — charges it.
+ *
+ * The pay call answers 200 for BOTH outcomes, so we branch on `paid`: a
+ * decline keeps the user here (with `failure_reason`) so they can retry with
+ * the order that already exists — we never claim success on an unpaid order.
+ *
+ * Mock gateway rules: any Luhn-valid card succeeds, 4000000000000002 always
+ * declines, and method 'cash' needs no card at all.
  */
 type Method = 'apple' | 'google' | 'card';
 
-// Static fees/VAT layered on top of the live cart subtotal (matches design).
-const SERVICE_FEE = 6.0;
-const VAT_RATE = 0.05;
+const API_METHOD: Record<Method, PaymentMethod> = {
+  apple: 'apple_pay',
+  google: 'google_pay',
+  card: 'card',
+};
 
 export function PaymentScreen({navigation}: RootStackScreenProps<'Payment'>) {
   const insets = useSafeAreaInsets();
-  const {subtotal, count, lines} = useCart();
+  const {cart, count, total, refresh} = useCart();
   const {startOrder} = useOrders();
   const requireProfile = useProfileGate();
-  const [method, setMethod] = useState<Method>('card');
+  const [method, setMethod] = useState<Method>('google');
   const [saveCard, setSaveCard] = useState(false);
   const [paying, setPaying] = useState(false);
+  const [failure, setFailure] = useState<string | null>(null);
 
-  const vat = subtotal * VAT_RATE;
-  const total = subtotal + SERVICE_FEE + vat;
-  const totalLabel = total.toFixed(2);
+  // Controlled card fields — these are actually submitted to the gateway.
+  const [cardNumber, setCardNumber] = useState('');
+  const [cardExpiry, setCardExpiry] = useState('');
+  const [cardCvv, setCardCvv] = useState('');
+  const [cardName, setCardName] = useState('');
 
-  // Recap reflects the actual cart's brand/branch; points earn at 5 AED = 1 pt.
-  const brandKey = lines[0]?.brand ?? 'Karaz';
+  /**
+   * An order that was created but whose payment was declined. Retrying must
+   * pay THIS order — the cart was already consumed creating it.
+   */
+  const [pendingOrder, setPendingOrder] = useState<PlacedOrder | null>(null);
+
+  // Totals come straight from the server cart (or the created order on retry).
+  const payable = pendingOrder ? pendingOrder.total : total;
+  const totalLabel = payable.toFixed(2);
+
+  // Recap reflects the cart's brand/branch; points earn at 5 AED = 1 pt.
+  const brandKey = cart.brandKey ?? 'Karaz';
   const brandInfo = BRANDS[brandKey];
-  const pointsEarned = Math.max(0, Math.floor(subtotal / 5));
+  const pointsEarned = Math.max(0, Math.floor(cart.subtotal / 5));
+  const itemCount = pendingOrder ? pendingOrder.itemCount : count;
 
   const placeOrder = async () => {
     if (paying) {
@@ -58,33 +92,56 @@ export function PaymentScreen({navigation}: RootStackScreenProps<'Payment'>) {
     }
 
     setPaying(true);
+    setFailure(null);
     try {
-      // Create the order on the backend (recomputes totals server-side).
-      const order = await createOrder({
-        brand: brandKey,
-        branch: brandInfo.branch,
-        paymentMethod: method,
-        items: lines.map(l => ({
-          slug: l.id,
-          name: l.name,
-          qty: l.qty,
-          price: l.price,
-        })),
+      // Step 1 — reuse the already-created order when retrying a decline.
+      const order =
+        pendingOrder ??
+        (await createOrderFromCart({
+          branch: brandInfo.branch,
+          paymentMethod: API_METHOD[method],
+        }));
+      setPendingOrder(order);
+
+      // Step 2 — charge it. 200 does NOT mean paid; `paid` does.
+      const result = await payOrder(order.id, {
+        method: API_METHOD[method],
+        card:
+          method === 'card'
+            ? {
+                number: cardNumber.replace(/\s+/g, ''),
+                expiry: cardExpiry,
+                cvv: cardCvv,
+                name: cardName,
+              }
+            : undefined,
       });
+
+      if (!result.paid) {
+        // Declined — the order exists but is unpaid. Stay put so they can retry.
+        setFailure(result.failureReason ?? 'Your payment was declined.');
+        Toast.show({
+          type: 'error',
+          text1: 'Payment declined',
+          text2: result.failureReason ?? 'Please try another card.',
+        });
+        return;
+      }
+
+      // Paid — the backend emptied the cart when it built the order.
+      setPendingOrder(null);
       startOrder(order);
+      refresh();
       Toast.show({
         type: 'success',
-        text1: 'Order placed successfully',
+        text1: 'Payment successful',
         text2: `Ref ${order.id} · we'll start preparing it.`,
       });
       navigation.navigate('OrderSuccess');
-    } catch {
-      // Surface the failure — the order was NOT placed. Stay on this screen.
-      Toast.show({
-        type: 'error',
-        text1: 'Payment failed',
-        text2: 'We couldn’t place your order. Please try again.',
-      });
+    } catch (e) {
+      const message = apiErrorMessage(e, 'We couldn’t complete your payment.');
+      setFailure(message);
+      Toast.show({type: 'error', text1: 'Payment failed', text2: message});
     } finally {
       setPaying(false);
     }
@@ -125,7 +182,7 @@ export function PaymentScreen({navigation}: RootStackScreenProps<'Payment'>) {
           <View style={styles.dot} />
           <Text style={styles.recapMuted}>{brandInfo.branch}</Text>
           <View style={styles.dot} />
-          <Text style={styles.recapMuted}>{count} items</Text>
+          <Text style={styles.recapMuted}>{itemCount} items</Text>
           <View style={styles.dot} />
           <View style={styles.recapTotal}>
             <Dirham size={11} color={colors.text.primary} />
@@ -175,24 +232,40 @@ export function PaymentScreen({navigation}: RootStackScreenProps<'Payment'>) {
               <View style={styles.cardForm}>
                 <TextInput
                   style={styles.input}
+                  value={cardNumber}
+                  onChangeText={setCardNumber}
                   placeholder="Card number"
                   placeholderTextColor={colors.text.tertiary}
                   keyboardType="number-pad"
+                  autoComplete="cc-number"
                 />
                 <View style={styles.inputRow}>
                   <TextInput
                     style={[styles.input, styles.inputHalf]}
+                    value={cardExpiry}
+                    onChangeText={setCardExpiry}
                     placeholder="MM / YY"
                     placeholderTextColor={colors.text.tertiary}
                     keyboardType="number-pad"
                   />
                   <TextInput
                     style={[styles.input, styles.inputHalf]}
+                    value={cardCvv}
+                    onChangeText={setCardCvv}
                     placeholder="CVC"
                     placeholderTextColor={colors.text.tertiary}
                     keyboardType="number-pad"
+                    secureTextEntry
                   />
                 </View>
+                <TextInput
+                  style={styles.input}
+                  value={cardName}
+                  onChangeText={setCardName}
+                  placeholder="Name on card"
+                  placeholderTextColor={colors.text.tertiary}
+                  autoCapitalize="words"
+                />
                 <Pressable
                   style={styles.saveRow}
                   onPress={() => setSaveCard(s => !s)}>
@@ -209,6 +282,22 @@ export function PaymentScreen({navigation}: RootStackScreenProps<'Payment'>) {
           </MethodCard>
         </View>
 
+        {/* Decline banner — the order exists but is UNPAID until this clears */}
+        {failure ? (
+          <View style={styles.failureBox}>
+            <Icon name="alert-circle-outline" size={18} color={colors.status.error} />
+            <View style={styles.failureTextCol}>
+              <Text style={styles.failureTitle}>Payment not completed</Text>
+              <Text style={styles.failureBody}>{failure}</Text>
+              {pendingOrder ? (
+                <Text style={styles.failureBody}>
+                  Order {pendingOrder.id} is saved — tap Pay to try again.
+                </Text>
+              ) : null}
+            </View>
+          </View>
+        ) : null}
+
         {/* Trust note */}
         <View style={styles.trustNote}>
           <Icon name="lock-closed-outline" size={16} color={colors.text.secondary} />
@@ -221,13 +310,25 @@ export function PaymentScreen({navigation}: RootStackScreenProps<'Payment'>) {
 
       {/* Sticky pay bar */}
       <View style={[styles.payBar, {paddingBottom: insets.bottom + 12}]}>
-        <Pressable style={styles.payBtn} accessibilityRole="button" onPress={onPay}>
-          <Text style={styles.payBtnText}>Pay ·</Text>
-          <View style={styles.payBtnIcon}>
-            <Dirham size={16} color={colors.brand.navy} />
-          </View>
-          <Text style={styles.payBtnText}>{totalLabel}</Text>
-          <Shimmer />
+        <Pressable
+          style={[styles.payBtn, paying && styles.payBtnBusy]}
+          disabled={paying}
+          accessibilityRole="button"
+          onPress={onPay}>
+          {paying ? (
+            <Text style={styles.payBtnText}>Processing…</Text>
+          ) : (
+            <>
+              <Text style={styles.payBtnText}>
+                {pendingOrder ? 'Retry payment ·' : 'Pay ·'}
+              </Text>
+              <View style={styles.payBtnIcon}>
+                <Dirham size={16} color={colors.brand.navy} />
+              </View>
+              <Text style={styles.payBtnText}>{totalLabel}</Text>
+              <Shimmer />
+            </>
+          )}
         </Pressable>
         <Text style={styles.terms}>
           By tapping Pay, you accept our Terms of Service.
@@ -476,7 +577,31 @@ const styles = StyleSheet.create({
     fontSize: 16,
     color: colors.brand.navy,
   },
+  payBtnBusy: {opacity: 0.7},
   payBtnIcon: {zIndex: 2},
+  failureBox: {
+    flexDirection: 'row',
+    gap: 10,
+    marginHorizontal: 20,
+    marginTop: 16,
+    padding: 14,
+    borderRadius: radius.input,
+    borderWidth: 1,
+    borderColor: colors.status.error,
+    backgroundColor: 'rgba(214,69,69,0.08)',
+  },
+  failureTextCol: {flex: 1, gap: 2},
+  failureTitle: {
+    fontFamily: fontFamily.bodyBold,
+    fontSize: 13,
+    color: colors.status.error,
+  },
+  failureBody: {
+    fontFamily: fontFamily.bodyRegular,
+    fontSize: 12,
+    lineHeight: 17,
+    color: colors.text.secondary,
+  },
   terms: {
     fontFamily: fontFamily.bodyRegular,
     fontSize: 11,

@@ -1,5 +1,6 @@
-import React, {useEffect, useRef, useState} from 'react';
+import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {
+  ActivityIndicator,
   Animated,
   Easing,
   Image,
@@ -17,17 +18,47 @@ import {CalendarSheet} from '../../components/CalendarSheet';
 import {Shimmer} from '../../components/Shimmer';
 import {loyaltyColors} from '../../data/loyalty';
 import type {RootStackScreenProps} from '../../navigation/types';
+import {apiErrorMessage} from '../../services/api';
+import {
+  fetchExperienceAvailability,
+  type ExperienceAvailability,
+  type ExperienceSlot,
+} from '../../services/loyaltyService';
 import {useLoyalty} from '../../state/LoyaltyContext';
 import {useProfileGate} from '../../state/useProfileGate';
 import {colors, fontFamily} from '../../theme';
-
-const DATES = ['Sat 6 Jun', 'Sun 7 Jun', 'Sat 13 Jun', 'Sun 20 Jun'];
-const TIMES = ['7:00 PM', '7:30 PM', '8:00 PM', '8:30 PM'];
 
 /** `-1` marks the custom "Other" date picked from the calendar sheet. */
 const OTHER = -1;
 const WD = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+/** How many rolling days the horizontal date rail offers before "Other". */
+const DATE_RAIL_DAYS = 4;
+
+/** Local-time 'YYYY-MM-DD' (never UTC — that can slip a day). */
+function toISODate(d: Date): string {
+  const mm = `${d.getMonth() + 1}`.padStart(2, '0');
+  const dd = `${d.getDate()}`.padStart(2, '0');
+  return `${d.getFullYear()}-${mm}-${dd}`;
+}
+
+function addDays(base: Date, days: number): Date {
+  const next = new Date(base);
+  next.setDate(next.getDate() + days);
+  return next;
+}
+
+/** 'Sat 6 Jun 2026' — the label persisted with the booking. */
+function longLabel(d: Date): string {
+  return `${WD[d.getDay()]} ${d.getDate()} ${MON[d.getMonth()]} ${d.getFullYear()}`;
+}
+
+function daysBetween(from: Date, to: Date): number {
+  const a = new Date(from.getFullYear(), from.getMonth(), from.getDate());
+  const b = new Date(to.getFullYear(), to.getMonth(), to.getDate());
+  return Math.round((b.getTime() - a.getTime()) / 86400000);
+}
 
 function FlippingCoin({size = 26}: {size?: number}) {
   const spin = useRef(new Animated.Value(0)).current;
@@ -80,34 +111,109 @@ export function ExperienceDetailScreen({
   const requireProfile = useProfileGate();
   const exp = getExperience(route.params.experienceId);
   const [date, setDate] = useState(0);
-  const [time, setTime] = useState(1);
   const [guests, setGuests] = useState(2);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [calendarOpen, setCalendarOpen] = useState(false);
   const [customDate, setCustomDate] = useState<Date | null>(null);
   const [booking, setBooking] = useState(false);
   const [descTruncated, setDescTruncated] = useState(false);
+  const [bookError, setBookError] = useState<string | null>(null);
+
+  // Availability (GET /loyalty/experiences/{key}/availability)
+  const [availability, setAvailability] =
+    useState<ExperienceAvailability | null>(null);
+  const [slotsLoading, setSlotsLoading] = useState(true);
+  const [slotsError, setSlotsError] = useState<string | null>(null);
+  const [slotsNonce, setSlotsNonce] = useState(0);
+  const [selectedTimeKey, setSelectedTimeKey] = useState<string | null>(null);
+
+  // Rolling date rail starting today — no more hardcoded June 2026 chips.
+  const today = useMemo(() => new Date(), []);
+  const railDates = useMemo(
+    () => Array.from({length: DATE_RAIL_DAYS}, (_, i) => addDays(today, i)),
+    [today],
+  );
+  const activeDate = date === OTHER && customDate ? customDate : railDates[date];
+  const isoDate = activeDate ? toISODate(activeDate) : null;
+
+  const expKey = exp?.id;
+
+  useEffect(() => {
+    if (!expKey || !isoDate) {
+      return;
+    }
+    let cancelled = false;
+    setSlotsLoading(true);
+    setSlotsError(null);
+    fetchExperienceAvailability(expKey, isoDate, guests)
+      .then(result => {
+        if (cancelled) return;
+        setAvailability(result);
+        // Preselect the first bookable slot so the CTA is usable immediately.
+        const firstOpen = result.slots.find(s => s.available);
+        setSelectedTimeKey(firstOpen?.time ?? null);
+      })
+      .catch(err => {
+        if (cancelled) return;
+        setAvailability(null);
+        setSelectedTimeKey(null);
+        setSlotsError(apiErrorMessage(err, 'Could not load available times.'));
+      })
+      .finally(() => {
+        if (!cancelled) setSlotsLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [expKey, isoDate, guests, slotsNonce]);
+
+  // Clamp the guest stepper to the experience's real party-size window.
+  const minParty = availability?.min_party ?? 2;
+  const maxParty = availability?.max_party ?? 4;
+  useEffect(() => {
+    setGuests(g => Math.min(maxParty, Math.max(minParty, g)));
+  }, [minParty, maxParty]);
 
   if (!exp) {
     return <View style={styles.root} />;
   }
 
+  const slots = availability?.slots ?? [];
+  const selectedSlot: ExperienceSlot | undefined = slots.find(
+    s => s.time === selectedTimeKey,
+  );
+  const closedOnDate = Boolean(availability && !availability.open_on_date);
+
   // SRS §11.3 — eligibility from the backend (falls back to a local balance
   // check), so the detail CTA matches the "LOCKED / Need X more" list state.
-  const canBook = exp.eligible ?? points >= exp.pts;
+  const affordable = exp.eligible ?? points >= exp.pts;
+  const canBook = affordable && Boolean(selectedSlot?.available);
   const shortBy = exp.needMore ?? Math.max(0, exp.pts - points);
 
   const onConfirmBook = () =>
     requireProfile(async () => {
-      if (booking) {
+      if (booking || !activeDate || !selectedSlot) {
         return;
       }
       setBooking(true);
-      const ok = await bookExperience(exp.id);
+      setBookError(null);
+      // The selected date used to be dropped here — it's now sent so the
+      // backend can capacity-check the slot.
+      const result = await bookExperience(exp.id, {
+        date: toISODate(activeDate),
+        time: selectedSlot.time,
+        guests,
+        dateLabel: `${longLabel(activeDate)} · ${selectedSlot.label}`,
+        inDays: daysBetween(today, activeDate),
+      });
       setBooking(false);
-      if (ok) {
+      if (result.ok) {
         setConfirmOpen(false);
         navigation.replace('ExperienceBooked', {experienceId: exp.id});
+      } else {
+        // 400: not enough points / slot full / not offered / inactive.
+        setBookError(result.message ?? 'Booking failed. Please try again.');
+        setSlotsNonce(n => n + 1);
       }
     }, 'Add your name, email and date of birth to book an experience.');
 
@@ -115,16 +221,8 @@ export function ExperienceDetailScreen({
   const branch = expLocation.split(/Â·|·/).pop()?.trim() || expLocation || 'Branch TBC';
   const displayLocation = expLocation.split(/Â·|·/)[1]?.trim() || expLocation.trim();
   const desc = exp.desc?.trim();
-  const customLabel = customDate
-    ? `${WD[customDate.getDay()]} ${customDate.getDate()} ${MON[customDate.getMonth()]} ${customDate.getFullYear()}`
-    : '';
-  const selectedDate =
-    date === OTHER && customDate
-      ? customLabel
-      : DATES[date] === 'Sat 6 Jun'
-      ? 'Sat 6 Jun 2026'
-      : `${DATES[date]} 2026`;
-  const selectedTime = TIMES[time];
+  const selectedDate = activeDate ? longLabel(activeDate) : 'Pick a date';
+  const selectedTime = selectedSlot?.label ?? '—';
 
   return (
     <View style={styles.root}>
@@ -188,14 +286,18 @@ export function ExperienceDetailScreen({
           <View style={styles.divider} />
           <Text style={styles.pick}>Pick a date</Text>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow}>
-            {DATES.map((d, i) => {
+            {railDates.map((d, i) => {
               const on = i === date;
-              const [wd, ...rest] = d.split(' ');
               return (
-                <Pressable key={d} style={[styles.dateChip, on && styles.chipOn]} onPress={() => setDate(i)}>
-                  <Text style={[styles.dateWd, on && styles.onNavy]}>{wd}</Text>
-                  <Text style={[styles.dateNum, on && styles.onNavy]}>{rest[0]}</Text>
-                  <Text style={[styles.dateMonth, on && styles.onNavy]}>{rest[1]}</Text>
+                <Pressable
+                  key={toISODate(d)}
+                  style={[styles.dateChip, on && styles.chipOn]}
+                  onPress={() => setDate(i)}>
+                  <Text style={[styles.dateWd, on && styles.onNavy]}>{WD[d.getDay()]}</Text>
+                  <Text style={[styles.dateNum, on && styles.onNavy]}>{d.getDate()}</Text>
+                  <Text style={[styles.dateMonth, on && styles.onNavy]}>
+                    {MON[d.getMonth()]}
+                  </Text>
                 </Pressable>
               );
             })}
@@ -227,35 +329,92 @@ export function ExperienceDetailScreen({
 
           <View style={styles.divider} />
           <Text style={styles.pick}>Pick a time</Text>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.timeRow}>
-            {TIMES.map((t, i) => {
-              const on = i === time;
-              return (
-                <Pressable key={t} style={[styles.timeChip, on && styles.chipOn]} onPress={() => setTime(i)}>
-                  <Text style={[styles.timeText, on && styles.onNavy]}>{t}</Text>
-                </Pressable>
-              );
-            })}
-          </ScrollView>
+          {slotsLoading ? (
+            <View style={styles.slotState}>
+              <ActivityIndicator color={colors.brand.champagne} />
+            </View>
+          ) : slotsError ? (
+            <View style={styles.slotState}>
+              <Text style={styles.slotStateText}>{slotsError}</Text>
+              <Pressable
+                style={styles.slotRetry}
+                onPress={() => setSlotsNonce(n => n + 1)}
+                accessibilityRole="button">
+                <Text style={styles.slotRetryText}>Try again</Text>
+              </Pressable>
+            </View>
+          ) : closedOnDate ? (
+            <View style={styles.slotState}>
+              <Text style={styles.slotStateText}>
+                Not offered on this date.
+                {availability?.days?.length
+                  ? ` Available on ${availability.days.join(', ')}.`
+                  : ''}
+              </Text>
+            </View>
+          ) : slots.length === 0 ? (
+            <View style={styles.slotState}>
+              <Text style={styles.slotStateText}>
+                No times available for this date — try another day.
+              </Text>
+            </View>
+          ) : (
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.timeRow}>
+              {slots.map(slot => {
+                const on = slot.time === selectedTimeKey;
+                return (
+                  <Pressable
+                    key={slot.time}
+                    style={[
+                      styles.timeChip,
+                      on && styles.chipOn,
+                      !slot.available && styles.timeChipOff,
+                    ]}
+                    disabled={!slot.available}
+                    onPress={() => setSelectedTimeKey(slot.time)}
+                    accessibilityRole="button"
+                    accessibilityLabel={
+                      slot.available
+                        ? slot.label
+                        : `${slot.label} — ${slot.reason ?? 'unavailable'}`
+                    }>
+                    <Text
+                      style={[
+                        styles.timeText,
+                        on && styles.onNavy,
+                        !slot.available && styles.timeTextOff,
+                      ]}>
+                      {slot.label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </ScrollView>
+          )}
+          {selectedSlot && !selectedSlot.available && selectedSlot.reason ? (
+            <Text style={styles.slotReason}>{selectedSlot.reason}</Text>
+          ) : null}
 
           <View style={styles.divider} />
           <Text style={styles.pick}>How many guests?</Text>
           <View style={styles.guestStepper}>
             <Pressable
               style={styles.guestBtn}
-              onPress={() => setGuests(g => Math.max(2, g - 1))}
+              onPress={() => setGuests(g => Math.max(minParty, g - 1))}
               accessibilityRole="button">
               <Icon name="remove" size={20} color="rgba(255,255,255,0.8)" />
             </Pressable>
             <Text style={styles.guestCount}>{guests}</Text>
             <Pressable
               style={[styles.guestBtn, styles.guestAdd]}
-              onPress={() => setGuests(g => Math.min(4, g + 1))}
+              onPress={() => setGuests(g => Math.min(maxParty, g + 1))}
               accessibilityRole="button">
               <Icon name="add" size={24} color={colors.brand.navy} />
             </Pressable>
           </View>
-          <Text style={styles.seatsText}>This experience seats 2-4 guests</Text>
+          <Text style={styles.seatsText}>
+            This experience seats {minParty}-{maxParty} guests
+          </Text>
 
           <View style={styles.divider} />
           <View style={styles.totalBox}>
@@ -281,9 +440,11 @@ export function ExperienceDetailScreen({
           accessibilityRole="button">
           {canBook ? <Shimmer /> : null}
           <Text style={styles.ctaText}>
-            {canBook
+            {!affordable
+              ? `Need ${shortBy.toLocaleString()} more pts`
+              : canBook
               ? `Book with ${exp.pts} pts`
-              : `Need ${shortBy.toLocaleString()} more pts`}
+              : 'Pick an available time'}
           </Text>
         </Pressable>
       </View>
@@ -310,6 +471,9 @@ export function ExperienceDetailScreen({
           <SummaryRow label="Points to deduct" value={`${exp.pts} pts`} strong />
         </View>
 
+        {/* Server-side rejection (points / capacity / not offered / inactive). */}
+        {bookError ? <Text style={styles.bookError}>{bookError}</Text> : null}
+
         <View style={styles.confirmActions}>
           <Pressable style={styles.cancelBtn} onPress={() => setConfirmOpen(false)}>
             <Text style={styles.cancelText}>Cancel</Text>
@@ -327,7 +491,7 @@ export function ExperienceDetailScreen({
 
       <CalendarSheet
         visible={calendarOpen}
-        initial={customDate ?? new Date(2026, 5, 6)}
+        initial={customDate ?? today}
         variant="loyalty"
         title="Pick a date"
         confirmLabel="Confirm date"
@@ -437,7 +601,41 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  timeChipOff: {opacity: 0.4},
   timeText: {fontFamily: fontFamily.bodyBold, fontSize: 12, color: colors.brand.white},
+  timeTextOff: {textDecorationLine: 'line-through'},
+  slotState: {alignItems: 'flex-start', gap: 10, paddingVertical: 6},
+  slotStateText: {
+    fontFamily: fontFamily.bodyRegular,
+    fontSize: 12,
+    lineHeight: 18,
+    color: 'rgba(255,255,255,0.78)',
+  },
+  slotRetry: {
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: colors.brand.champagne,
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+  },
+  slotRetryText: {
+    fontFamily: fontFamily.bodyBold,
+    fontSize: 12,
+    color: colors.brand.champagne,
+  },
+  slotReason: {
+    fontFamily: fontFamily.bodyMedium,
+    fontSize: 11,
+    color: '#ffb3a8',
+    marginTop: 8,
+  },
+  bookError: {
+    fontFamily: fontFamily.bodyMedium,
+    fontSize: 12,
+    lineHeight: 17,
+    color: '#ffb3a8',
+    marginTop: 12,
+  },
   guestStepper: {
     width: 196,
     height: 44,

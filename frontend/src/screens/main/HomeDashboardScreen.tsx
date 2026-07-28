@@ -1,6 +1,5 @@
 import React, {useCallback, useRef, useState} from 'react';
 import {
-  Image,
   Pressable,
   ScrollView,
   StatusBar,
@@ -13,6 +12,7 @@ import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import Icon from 'react-native-vector-icons/Ionicons';
 import Svg, {Circle, Defs, RadialGradient, Stop} from 'react-native-svg';
 import {BottomSheet} from '../../components';
+import {BranchPickerSheet} from '../../components/BranchPickerSheet';
 import {BrandPicker} from '../../components/BrandPicker';
 import {EarnWaysSheet} from '../../components/EarnWaysSheet';
 import {HeroRewardsCard} from '../../components/HeroRewardsCard';
@@ -20,7 +20,6 @@ import {PromoCarousel} from '../../components/PromoCarousel';
 import {StatusStrip} from '../../components/StatusStrip';
 import {TonightsPicks} from '../../components/TonightsPicks';
 import type {TabScreenProps} from '../../navigation/types';
-import {dashboardImages} from '../../assets/dashboardImages';
 import {useAuth} from '../../state/AuthContext';
 import {useLoyalty} from '../../state/LoyaltyContext';
 import {colors, fontFamily} from '../../theme';
@@ -66,141 +65,6 @@ function Glow({
 }
 
 type Sheet = null | 'location' | 'earn';
-type LocationBranch = {
-  brand: 'Karaz' | 'Jade';
-  name: string;
-  address: string;
-};
-
-const HOME_KARAZ_BRANCHES: LocationBranch[] = [
-  {
-    brand: 'Karaz',
-    name: 'Dubai Mall',
-    address:
-      'The Waterfall, Lower Ground Level, Unit LG-117, Dubai Mall, Downtown Dubai · 1.2 km',
-  },
-  {
-    brand: 'Karaz',
-    name: 'Dubai Creek',
-    address: 'Al Kheeran First, Dubai Creek Harbour, Dubai · 8.4 km',
-  },
-  {
-    brand: 'Karaz',
-    name: 'Abu Dhabi',
-    address:
-      'The Fountains, Ground Level, Grand Prix Parking, Yas Mall, Yas Island, Abu Dhabi · 128 km',
-  },
-];
-
-const HOME_JADE_BRANCHES: LocationBranch[] = [
-  {
-    brand: 'Jade',
-    name: 'Khalifa City',
-    address: '380 Al Mireef St, Khalifa City, SE45, Abu Dhabi · 128 km',
-  },
-];
-
-function HomeLocationSheet({
-  selected,
-  onSelect,
-  onClose,
-}: {
-  selected: string;
-  onSelect: (branch: string) => void;
-  onClose: () => void;
-}) {
-  return (
-    <View>
-      <View style={styles.locationSheetHeader}>
-        <View style={styles.locationSheetHeaderText}>
-          <Text style={styles.locationSheetTitle}>Select location</Text>
-          <Text style={styles.locationSheetSub}>Pick a restaurant and branch</Text>
-        </View>
-        <Pressable
-          style={styles.locationSheetClose}
-          onPress={onClose}
-          accessibilityRole="button"
-          accessibilityLabel="Close">
-          <Icon name="close" size={16} color={colors.text.secondary} />
-        </Pressable>
-      </View>
-
-      <Pressable style={styles.locationSheetCurrent} accessibilityRole="button">
-        <Text style={styles.locationSheetCurrentText}>Use my current location</Text>
-      </Pressable>
-
-      <View style={styles.locationSheetDetected}>
-        <View style={styles.locationSheetDot} />
-        <Text style={styles.locationSheetDetectedText}>Detected: Al Nahda St, Dubai</Text>
-      </View>
-
-      <HomeLocationGroup
-        title="KARAZ BRANCHES"
-        branches={HOME_KARAZ_BRANCHES}
-        selected={selected}
-        onSelect={onSelect}
-      />
-      <HomeLocationGroup
-        title="JADE BRANCHES"
-        branches={HOME_JADE_BRANCHES}
-        selected={selected}
-        onSelect={onSelect}
-      />
-    </View>
-  );
-}
-
-function HomeLocationGroup({
-  title,
-  branches,
-  selected,
-  onSelect,
-}: {
-  title: string;
-  branches: LocationBranch[];
-  selected: string;
-  onSelect: (branch: string) => void;
-}) {
-  return (
-    <View style={styles.locationSheetGroup}>
-      <Text style={styles.locationSheetSection}>{title}</Text>
-      {branches.map(branch => {
-        const selectedBranch = branch.name === selected;
-        const logo =
-          branch.brand === 'Karaz'
-            ? dashboardImages.karazLogo
-            : dashboardImages.jadeLogo;
-
-        return (
-          <Pressable
-            key={`${branch.brand}-${branch.name}`}
-            style={styles.locationSheetRow}
-            onPress={() => onSelect(branch.name)}
-            accessibilityRole="button">
-            <View
-              style={[
-                styles.locationSheetLogo,
-                branch.brand === 'Jade' && styles.locationSheetLogoJade,
-              ]}>
-              <Image source={logo} style={styles.locationSheetLogoImage} resizeMode="contain" />
-            </View>
-            <View style={styles.locationSheetRowText}>
-              <Text style={styles.locationSheetRowName}>{branch.name}</Text>
-              <Text style={styles.locationSheetRowAddress}>{branch.address}</Text>
-            </View>
-            {selectedBranch ? (
-              <View style={styles.locationSheetCheck}>
-                <Icon name="checkmark" size={15} color={colors.brand.navy} />
-              </View>
-            ) : (
-              <Icon name="chevron-forward" size={18} color={colors.text.tertiary} />
-            )}
-          </Pressable>
-        );
-      })}
-    </View>
-  );
-}
 
 export function HomeDashboardScreen({navigation}: TabScreenProps<'Home'>) {
   const insets = useSafeAreaInsets();
@@ -235,7 +99,7 @@ export function HomeDashboardScreen({navigation}: TabScreenProps<'Home'>) {
 
       <ScrollView
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={[styles.scroll, {paddingBottom: insets.bottom + 110}]}>
+        contentContainerStyle={[styles.scroll, {paddingBottom: insets.bottom + 50}]}>
         {/* Teal top band */}
         <View style={[styles.topBand, {paddingTop: insets.top + 14}]}>
           <Glow id="glowR" size={300} color="#9ED487" opacity={0.18} style={styles.glowRight} />
@@ -327,7 +191,8 @@ export function HomeDashboardScreen({navigation}: TabScreenProps<'Home'>) {
             onFindBranch={() => setSheet('location')}
           />
         ) : (
-          <HomeLocationSheet
+          // Shared with the reservation flow — one real branch list, no copies.
+          <BranchPickerSheet
             selected={branch}
             onSelect={b => {
               setBranch(b);
@@ -555,109 +420,5 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     bottom: 0,
-  },
-  locationSheetHeader: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    justifyContent: 'space-between',
-    paddingBottom: 16,
-  },
-  locationSheetHeaderText: {flex: 1, gap: 4},
-  locationSheetTitle: {
-    fontFamily: fontFamily.displayBold,
-    fontSize: 22,
-    color: colors.text.primary,
-  },
-  locationSheetSub: {
-    fontFamily: fontFamily.bodyRegular,
-    fontSize: 12,
-    color: colors.text.secondary,
-  },
-  locationSheetClose: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    backgroundColor: colors.surface.input,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginLeft: 12,
-  },
-  locationSheetCurrent: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: colors.brand.pistachio,
-    borderRadius: 12,
-    paddingVertical: 12,
-  },
-  locationSheetCurrentText: {
-    fontFamily: fontFamily.bodyBold,
-    fontSize: 13,
-    color: colors.brand.navy,
-  },
-  locationSheetDetected: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingVertical: 14,
-  },
-  locationSheetDot: {
-    width: 4,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: colors.text.secondary,
-  },
-  locationSheetDetectedText: {
-    fontFamily: fontFamily.bodyRegular,
-    fontSize: 11,
-    color: colors.text.secondary,
-  },
-  locationSheetGroup: {paddingBottom: 10},
-  locationSheetSection: {
-    fontFamily: fontFamily.bodyBold,
-    fontSize: 11,
-    letterSpacing: 1.54,
-    color: colors.text.tertiary,
-    paddingBottom: 8,
-  },
-  locationSheetRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    paddingVertical: 14,
-    borderBottomWidth: 1,
-    borderBottomColor: '#e8dbc9',
-  },
-  locationSheetLogo: {
-    width: 40,
-    height: 40,
-    borderRadius: 4,
-    backgroundColor: colors.brand.karaz,
-    alignItems: 'center',
-    justifyContent: 'center',
-    overflow: 'hidden',
-  },
-  locationSheetLogoJade: {
-    backgroundColor: colors.brand.navy,
-  },
-  locationSheetLogoImage: {width: 30, height: 30},
-  locationSheetRowText: {flex: 1, gap: 2},
-  locationSheetRowName: {
-    fontFamily: fontFamily.bodyBold,
-    fontSize: 14,
-    color: colors.text.primary,
-  },
-  locationSheetRowAddress: {
-    fontFamily: fontFamily.bodyRegular,
-    fontSize: 11,
-    lineHeight: 14,
-    color: colors.text.secondary,
-  },
-  locationSheetCheck: {
-    width: 24,
-    height: 24,
-    borderRadius: 12,
-    backgroundColor: colors.brand.pistachio,
-    alignItems: 'center',
-    justifyContent: 'center',
   },
 });

@@ -16,3 +16,11 @@ export function deleteFlavour(id) {
 export function listReviews(params = {}) {
   return client.get('/api/admin/reviews', { params })
 }
+
+/* PDF exports stream a file rather than the JSON envelope. */
+export function exportFlavoursPdf(params = {}) {
+  return client.get('/api/admin/flavours/export/pdf', { params, responseType: 'blob' })
+}
+export function exportReviewsPdf(params = {}) {
+  return client.get('/api/admin/reviews/export/pdf', { params, responseType: 'blob' })
+}

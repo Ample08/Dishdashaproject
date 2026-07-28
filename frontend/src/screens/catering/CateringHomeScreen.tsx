@@ -1,5 +1,6 @@
 import React from 'react';
 import {
+  ActivityIndicator,
   Pressable,
   ScrollView,
   StatusBar,
@@ -12,22 +13,48 @@ import Icon from 'react-native-vector-icons/Ionicons';
 import {Shimmer} from '../../components/Shimmer';
 import {FeatureRow} from '../../components/catering/FeatureRow';
 import {HeroVideo} from '../../components/catering/HeroVideo';
-import {
-  CATERING_FEATURES,
-  CATERING_REVIEW,
-  CATERING_REVIEWS,
-} from '../../data/catering';
+import {fetchCateringContent, useRemote} from '../../services/contentService';
 import type {RootStackScreenProps} from '../../navigation/types';
 import {colors, fontFamily} from '../../theme';
 
 const HERO_HEIGHT = 300;
 const BLUE = colors.brand.umabdallah;
 
-function Stars({size = 13}: {size?: number}) {
+/** Static section copy from the design; the data underneath is server-owned. */
+const REVIEW_KICKER = 'LOVED BY OUR CUSTOMERS';
+const REVIEW_HEADLINE = 'Real reviews from real events';
+const REVIEW_SUB = "From weddings to corporate events here's what guests say.";
+const REVIEW_SEE_ALL = 'Read all review on Google';
+
+/** Feature rows have no per-item icon in the API — reuse the design order. */
+const FEATURE_ICONS = [
+  'restaurant-outline',
+  'calendar-outline',
+  'car-outline',
+  'sparkles-outline',
+];
+
+/** 'Layla Ahmed' → 'LA' for the avatar fallback. */
+function initialsOf(name: string): string {
+  return name
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map(part => part.charAt(0).toUpperCase())
+    .join('');
+}
+
+function Stars({size = 13, count = 5}: {size?: number; count?: number}) {
+  const filled = Math.max(0, Math.min(5, Math.round(count)));
   return (
     <View style={styles.stars}>
       {Array.from({length: 5}).map((_, i) => (
-        <Icon key={i} name="star" size={size} color={BLUE} />
+        <Icon
+          key={i}
+          name={i < filled ? 'star' : 'star-outline'}
+          size={size}
+          color={BLUE}
+        />
       ))}
     </View>
   );
@@ -43,6 +70,14 @@ export function CateringHomeScreen({
   navigation,
 }: RootStackScreenProps<'CateringHome'>) {
   const insets = useSafeAreaInsets();
+  const {data: content, loading, error, reload} = useRemote(
+    fetchCateringContent,
+    [],
+  );
+
+  const features = content?.features ?? [];
+  const testimonials = content?.testimonials ?? [];
+  const faqs = content?.faqs ?? [];
 
   return (
     <View style={styles.root}>
@@ -82,65 +117,99 @@ export function CateringHomeScreen({
           <Text style={styles.brand}>Bait Um Abdallah</Text>
           <Text style={styles.service}>Catering Service</Text>
           <Text style={styles.tagline}>
-            Let Bait Um Abdallah bring the warmth of authentic Arabic hospitality
-            to your next gathering from intimate dinners to grand celebrations.
+            {content?.description?.trim() ||
+              'Let Bait Um Abdallah bring the warmth of authentic Arabic hospitality to your next gathering from intimate dinners to grand celebrations.'}
           </Text>
 
-          {/* Features */}
-          <View style={styles.features}>
-            {CATERING_FEATURES.map(f => (
-              <FeatureRow key={f.title} icon={f.icon} title={f.title} sub={f.sub} />
-            ))}
-          </View>
-
-          <View style={styles.divider} />
-
-          {/* Reviews */}
-          <Text style={styles.kicker}>{CATERING_REVIEW.kicker}</Text>
-          <Text style={styles.reviewsTitle}>{CATERING_REVIEW.headline}</Text>
-          <Text style={styles.reviewsSub}>{CATERING_REVIEW.sub}</Text>
-
-          {/* Aggregate rating */}
-          <View style={styles.aggregate}>
-            <View style={styles.aggregateTop}>
-              <Text style={styles.aggregateScore}>{CATERING_REVIEW.rating}</Text>
-              <View style={styles.aggregateStack}>
-                <Stars size={14} />
-                <Text style={styles.aggregateCount}>
-                  {CATERING_REVIEW.ratingCount}
-                </Text>
-              </View>
+          {loading ? (
+            <View style={styles.stateBox}>
+              <ActivityIndicator color={BLUE} />
             </View>
-            <Pressable style={styles.seeAllRow} hitSlop={6} accessibilityRole="button">
-              <Text style={styles.seeAll}>{CATERING_REVIEW.seeAll}</Text>
-              <Icon name="arrow-forward" size={14} color={BLUE} />
-            </Pressable>
-          </View>
+          ) : error ? (
+            <View style={styles.stateBox}>
+              <Text style={styles.stateText}>{error}</Text>
+              <Pressable style={styles.retry} onPress={reload} accessibilityRole="button">
+                <Text style={styles.retryText}>Try again</Text>
+              </Pressable>
+            </View>
+          ) : (
+            <>
+              {/* Features */}
+              {features.length > 0 ? (
+                <View style={styles.features}>
+                  {features.map((title, i) => (
+                    <FeatureRow
+                      key={title}
+                      icon={FEATURE_ICONS[i % FEATURE_ICONS.length]}
+                      title={title}
+                      sub=""
+                    />
+                  ))}
+                </View>
+              ) : null}
 
-          {/* Review cards */}
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.reviewCards}>
-            {CATERING_REVIEWS.map(r => (
-              <View key={r.name} style={styles.reviewCard}>
-                <View style={styles.reviewTop}>
-                  <Stars size={13} />
-                  <Text style={styles.reviewDate}>{r.date}</Text>
-                </View>
-                <Text style={styles.reviewQuote}>{r.quote}</Text>
-                <View style={styles.reviewAuthor}>
-                  <View style={styles.avatar}>
-                    <Text style={styles.avatarText}>{r.initials}</Text>
+              <View style={styles.divider} />
+
+              {/* Reviews */}
+              <Text style={styles.kicker}>{REVIEW_KICKER}</Text>
+              <Text style={styles.reviewsTitle}>{REVIEW_HEADLINE}</Text>
+              <Text style={styles.reviewsSub}>{REVIEW_SUB}</Text>
+
+              {/* Aggregate rating */}
+              {content?.rating ? (
+                <View style={styles.aggregate}>
+                  <View style={styles.aggregateTop}>
+                    <Text style={styles.aggregateScore}>
+                      {content.rating.toFixed(1)}
+                    </Text>
+                    <View style={styles.aggregateStack}>
+                      <Stars size={14} count={content.rating} />
+                      {content.rating_count ? (
+                        <Text style={styles.aggregateCount}>
+                          Based on {content.rating_count} events
+                        </Text>
+                      ) : null}
+                    </View>
                   </View>
-                  <View style={styles.nameStack}>
-                    <Text style={styles.reviewName}>{r.name}</Text>
-                    <Text style={styles.reviewEvent}>{r.event}</Text>
-                  </View>
+                  <Pressable style={styles.seeAllRow} hitSlop={6} accessibilityRole="button">
+                    <Text style={styles.seeAll}>{REVIEW_SEE_ALL}</Text>
+                    <Icon name="arrow-forward" size={14} color={BLUE} />
+                  </Pressable>
                 </View>
-              </View>
-            ))}
-          </ScrollView>
+              ) : null}
+
+              {/* Review cards */}
+              {testimonials.length > 0 ? (
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={styles.reviewCards}>
+                  {testimonials.map(t => (
+                    <View key={`${t.name}-${t.quote}`} style={styles.reviewCard}>
+                      <View style={styles.reviewTop}>
+                        <Stars size={13} count={t.rating} />
+                      </View>
+                      <Text style={styles.reviewQuote}>{t.quote}</Text>
+                      <View style={styles.reviewAuthor}>
+                        <View style={styles.avatar}>
+                          <Text style={styles.avatarText}>{initialsOf(t.name)}</Text>
+                        </View>
+                        <View style={styles.nameStack}>
+                          <Text style={styles.reviewName}>{t.name}</Text>
+                        </View>
+                      </View>
+                    </View>
+                  ))}
+                </ScrollView>
+              ) : (
+                <Text style={styles.emptyText}>
+                  No reviews have been published yet.
+                </Text>
+              )}
+
+             
+            </>
+          )}
         </View>
       </ScrollView>
 
@@ -217,6 +286,50 @@ const styles = StyleSheet.create({
   },
 
   features: {marginTop: 12},
+
+  stateBox: {alignItems: 'center', gap: 12, paddingVertical: 40},
+  stateText: {
+    fontFamily: fontFamily.bodyRegular,
+    fontSize: 13,
+    lineHeight: 19,
+    color: 'rgba(28,36,48,0.65)',
+    textAlign: 'center',
+  },
+  retry: {
+    borderWidth: 1.5,
+    borderColor: BLUE,
+    borderRadius: 999,
+    paddingHorizontal: 20,
+    paddingVertical: 10,
+  },
+  retryText: {fontFamily: fontFamily.bodyBold, fontSize: 13, color: BLUE},
+  emptyText: {
+    fontFamily: fontFamily.bodyRegular,
+    fontSize: 13,
+    color: 'rgba(28,36,48,0.55)',
+    marginTop: 14,
+  },
+
+  faqs: {marginTop: 12, gap: 12},
+  faq: {
+    backgroundColor: colors.brand.white,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: 'rgba(28,35,48,0.08)',
+    padding: 16,
+    gap: 6,
+  },
+  faqQ: {
+    fontFamily: fontFamily.bodyBold,
+    fontSize: 13,
+    color: colors.text.primary,
+  },
+  faqA: {
+    fontFamily: fontFamily.bodyRegular,
+    fontSize: 12,
+    lineHeight: 18,
+    color: 'rgba(28,36,48,0.7)',
+  },
 
   divider: {
     height: 1,

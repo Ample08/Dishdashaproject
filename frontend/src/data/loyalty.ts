@@ -21,8 +21,18 @@ export const loyaltyColors = {
   cardOnDark: '#ffffff',
 } as const;
 
-export type TierKey = 'taste' | 'savor' | 'feast' | 'gourmet';
+/**
+ * Tier keys are admin-managed (`loyalty_tiers.tier_key`), so this is a hint
+ * union rather than a closed one — the legacy Figma keys stay for the
+ * bundled tier chips, but any server key is accepted.
+ */
+export type TierKey = 'taste' | 'savor' | 'feast' | 'gourmet' | (string & {});
 
+/**
+ * View-model shape for a tier. Built from the API tier by LoyaltyContext
+ * (see `GET /api/app/loyalty/tiers` + `/summary`) — the thresholds, names,
+ * colours and perks all come from the backend now.
+ */
 export type Tier = {
   key: TierKey;
   name: string;
@@ -30,47 +40,6 @@ export type Tier = {
   min: number;
   perk: string | null; // dine-in discount
 };
-
-/** "Luminous climb" — canonical palette ranges. */
-export const TIERS: Tier[] = [
-  {key: 'taste', name: 'Taste', color: '#E5B870', min: 0, perk: null},
-  {key: 'savor', name: 'Savor', color: '#F4A574', min: 1000, perk: '5% OFF'},
-  {key: 'feast', name: 'Feast', color: '#7DC9A0', min: 3000, perk: '10% OFF'},
-  {key: 'gourmet', name: 'Gourmet', color: '#D9E0F0', min: 7000, perk: '15% OFF'},
-];
-
-export function tierForPoints(points: number): Tier {
-  let current = TIERS[0];
-  for (const t of TIERS) {
-    if (points >= t.min) {
-      current = t;
-    }
-  }
-  return current;
-}
-
-export function nextTier(points: number): Tier | null {
-  const idx = TIERS.findIndex(t => t.key === tierForPoints(points).key);
-  return TIERS[idx + 1] ?? null;
-}
-
-/** Fraction (0–1) filled within the current tier band, for the progress ring. */
-export function tierProgress(points: number): number {
-  const cur = tierForPoints(points);
-  const nxt = nextTier(points);
-  if (!nxt) {
-    return 1;
-  }
-  return Math.min(1, Math.max(0, (points - cur.min) / (nxt.min - cur.min)));
-}
-
-/** Looping ticker copy under the loyalty header (EarnMarquee 4039:178). */
-export const EARN_MARQUEE = [
-  'Earn 1 point per 5 AED you spend',
-  'Refer a friend, you both get 100 pts',
-  'Dine-in at any brand earns same rate',
-  'Feast tier auto-applies 10% off',
-];
 
 export type VoucherKind = 'welcome' | 'celebration';
 export type VoucherStatus = 'pending' | 'available' | 'claimed' | 'used';
@@ -88,46 +57,6 @@ export type Voucher = {
   code: string;
   guests?: number; // celebration party size
 };
-
-export const SEED_VOUCHERS: Voucher[] = [
-  {
-    id: 'v-welcome',
-    kind: 'welcome',
-    label: 'WELCOME OFFER',
-    title: 'Welcome',
-    discount: '10%',
-    scope: 'DINE-IN ONLY',
-    sub: 'First dine-in',
-    action: 'Unlock',
-    status: 'pending',
-    code: 'WELCOME-A3F2K9',
-  },
-  {
-    id: 'v-celebration',
-    kind: 'celebration',
-    label: 'CELEBRATION OFFER',
-    title: 'Celebration',
-    discount: '20%',
-    scope: 'PARTIES OF 10+',
-    sub: 'Parties of 10+',
-    action: 'Generate',
-    status: 'available',
-    code: 'CELEB-R7K4M2',
-  },
-  // A previously redeemed voucher so the "Used" tab has content out of the box.
-  {
-    id: 'v-welcome-used',
-    kind: 'welcome',
-    label: 'WELCOME OFFER',
-    title: 'Welcome',
-    discount: '10%',
-    scope: 'DINE-IN ONLY',
-    sub: 'First dine-in',
-    action: 'Used',
-    status: 'used',
-    code: 'WELCOME-K9M2P4',
-  },
-];
 
 /** "How to redeem" steps (WelcomeRevealOverlay 4068:345). */
 export const REDEEM_STEPS = [
@@ -377,14 +306,4 @@ export const POINT_HISTORY: PointEntry[] = [
   {id: 'p5', title: 'Dine-in at Jade', sub: 'Abu Dhabi · 17 May 2026', delta: 24, icon: 'gift-outline'},
   {id: 'p6', title: 'Pickup order', sub: 'Karaz · JBR · 8 May 2026', delta: 12, icon: 'bag-outline'},
   {id: 'p7', title: 'Welcome bonus', sub: 'Joined Flavours · 1 May 2026', delta: 50, icon: 'download-outline'},
-];
-
-/**
- * Membership-tier overview copy — taken verbatim from Figma (33 · 3514:6).
- * Design-only: these reach/perk strings are displayed as written, not derived.
- */
-export const MEMBERSHIP_TIERS = [
-  {name: 'Savor', dot: '#8CB2C7', reach: '1,000 pts to reach', perk: '5% OFF', perkSub: 'off every dine-in bill · auto-applied at restaurant', state: 'unlocked' as const},
-  {name: 'Feast', dot: '#EBC98F', reach: '2,500 pts to reach', perk: '10% OFF', perkSub: 'off every dine-in bill · auto-applied at restaurant', state: 'current' as const},
-  {name: 'Gourmet', dot: '#BFBFC7', reach: '5,000 pts to reach', perk: '15% OFF', perkSub: 'off every dine-in bill · auto-applied at restaurant', state: 'locked' as const, more: '250 more pts to unlock'},
 ];

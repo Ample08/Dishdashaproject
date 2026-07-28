@@ -1,37 +1,19 @@
 import React from 'react';
-import {Pressable, StyleSheet, Text, View} from 'react-native';
+import {ActivityIndicator, Pressable, StyleSheet, Text, View} from 'react-native';
 import Icon from 'react-native-vector-icons/Ionicons';
+import {fetchEarnWays, useRemote} from '../services/contentService';
 import {colors, fontFamily} from '../theme';
 
+/** Fallback glyph when a row has no admin-set `icon_key`. */
+const DEFAULT_ICON = 'sparkles-outline';
+
 /**
- * Earn Ways Sheet · Hi-Fi (Figma 2597:3270) — "Ways to earn points": three
- * champagne quest cards, each with an icon, copy, and a secondary CTA.
+ * Earn Ways Sheet · Hi-Fi (Figma 2597:3270) — "Ways to earn points": champagne
+ * quest cards, each with an icon, copy, and a secondary CTA.
  * Rendered as BottomSheet children (grabber/padding come from BottomSheet).
+ *
+ * Content is admin-managed — GET /api/app/loyalty/earn-ways.
  */
-type Quest = {icon: string; title: string; sub: string; cta: string; action?: 'findBranch'};
-
-const QUESTS: Quest[] = [
-  {
-    icon: 'restaurant-outline',
-    title: 'Dine in at any branch',
-    sub: '5 AED spent = 1 pt',
-    cta: 'Find branch',
-    action: 'findBranch',
-  },
-  {
-    icon: 'bag-handle-outline',
-    title: 'Order food earn pts',
-    sub: '5 AED spent on the app = 1 pt',
-    cta: 'Browse menu',
-  },
-  {
-    icon: 'people-outline',
-    title: 'Refer a friend',
-    sub: 'Both earn 100 pts when they dine',
-    cta: 'Invite',
-  },
-];
-
 export function EarnWaysSheet({
   onClose,
   onFindBranch,
@@ -39,6 +21,9 @@ export function EarnWaysSheet({
   onClose: () => void;
   onFindBranch?: () => void;
 }) {
+  const {data, loading, error, reload} = useRemote(fetchEarnWays, []);
+  const earnWays = data ?? [];
+
   return (
     <View>
       <View style={styles.header}>
@@ -51,25 +36,59 @@ export function EarnWaysSheet({
         </Pressable>
       </View>
 
-      <View style={styles.list}>
-        {QUESTS.map(q => (
-          <View key={q.title} style={styles.card}>
-            <View style={styles.iconCircle}>
-              <Icon name={q.icon} size={20} color={colors.brand.navy} />
-            </View>
-            <View style={styles.cardText}>
-              <Text style={styles.cardTitle}>{q.title}</Text>
-              <Text style={styles.cardSub}>{q.sub}</Text>
-            </View>
-            <Pressable
-              style={styles.cta}
-              onPress={q.action === 'findBranch' ? onFindBranch : onClose}
-              accessibilityRole="button">
-              <Text style={styles.ctaText}>{q.cta}</Text>
-            </Pressable>
-          </View>
-        ))}
-      </View>
+      {loading ? (
+        <View style={styles.stateBox}>
+          <ActivityIndicator color={colors.brand.navy} />
+        </View>
+      ) : error ? (
+        <View style={styles.stateBox}>
+          <Text style={styles.stateText}>{error}</Text>
+          <Pressable style={styles.retry} onPress={reload} accessibilityRole="button">
+            <Text style={styles.retryText}>Try again</Text>
+          </Pressable>
+        </View>
+      ) : earnWays.length === 0 ? (
+        <View style={styles.stateBox}>
+          <Text style={styles.stateText}>
+            No earning options are available right now.
+          </Text>
+        </View>
+      ) : (
+        <View style={styles.list}>
+          {earnWays.map(way => {
+            // 'findBranch' is the one destination this sheet handles inline;
+            // anything else just dismisses back to the host screen.
+            const findBranch = way.cta_destination === 'findBranch';
+            const sub =
+              way.description ??
+              (way.points > 0 ? `Earn ${way.points} pts` : '');
+
+            return (
+              <View key={way.earn_key} style={styles.card}>
+                <View style={styles.iconCircle}>
+                  <Icon
+                    name={way.icon_key ?? DEFAULT_ICON}
+                    size={20}
+                    color={colors.brand.navy}
+                  />
+                </View>
+                <View style={styles.cardText}>
+                  <Text style={styles.cardTitle}>{way.title}</Text>
+                  {sub ? <Text style={styles.cardSub}>{sub}</Text> : null}
+                </View>
+                {way.cta_text ? (
+                  <Pressable
+                    style={styles.cta}
+                    onPress={findBranch ? onFindBranch : onClose}
+                    accessibilityRole="button">
+                    <Text style={styles.ctaText}>{way.cta_text}</Text>
+                  </Pressable>
+                ) : null}
+              </View>
+            );
+          })}
+        </View>
+      )}
     </View>
   );
 }
@@ -100,6 +119,26 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     marginLeft: 12,
+  },
+  stateBox: {alignItems: 'center', gap: 12, paddingVertical: 32},
+  stateText: {
+    fontFamily: fontFamily.bodyRegular,
+    fontSize: 13,
+    lineHeight: 19,
+    color: colors.text.secondary,
+    textAlign: 'center',
+  },
+  retry: {
+    borderWidth: 1.5,
+    borderColor: colors.brand.navy,
+    borderRadius: 999,
+    paddingHorizontal: 20,
+    paddingVertical: 10,
+  },
+  retryText: {
+    fontFamily: fontFamily.bodyBold,
+    fontSize: 13,
+    color: colors.brand.navy,
   },
   list: {gap: 10},
   card: {

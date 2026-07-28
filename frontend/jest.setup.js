@@ -5,7 +5,7 @@ jest.mock('react-native-reanimated', () =>
 );
 
 jest.mock('react-native-config', () => ({
-  API_BASE_URL: 'https://api.example.com',
+  API_BASE_URL: 'https://api.dishdash.vinecork.com',
   APP_ENV: 'test',
 }));
 

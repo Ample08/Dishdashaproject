@@ -5,7 +5,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import type {RootStackScreenProps} from '../../navigation/types';
 import {
   isProfileComplete,
-  PROFILE_SKIPPED_KEY,
+  profileSkippedKey,
 } from '../../services/authService';
 import {colors} from '../../theme';
 
@@ -43,11 +43,9 @@ export function SplashScreen({navigation}: Props) {
     try {
       const token = await AsyncStorage.getItem(TOKEN_KEY);
       if (token) {
-        const [raw, skipped] = await Promise.all([
-          AsyncStorage.getItem(USER_KEY),
-          AsyncStorage.getItem(PROFILE_SKIPPED_KEY),
-        ]);
+        const raw = await AsyncStorage.getItem(USER_KEY);
         const user = raw ? JSON.parse(raw) : null;
+        const skipped = await AsyncStorage.getItem(profileSkippedKey(user?.id));
         target =
           isProfileComplete(user) || skipped === '1' ? 'MainTabs' : 'ProfileSetup';
       }

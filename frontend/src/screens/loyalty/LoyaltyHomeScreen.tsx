@@ -20,11 +20,11 @@ import { TierPerkPill } from '../../components/loyalty/TierPerkPill';
 import { VoucherCard, VoucherRailCard } from '../../components/loyalty/Voucher';
 import {
   REDEEM_STEPS,
-  TIERS,
   loyaltyColors,
   type Voucher,
 } from '../../data/loyalty';
 import type { TabScreenProps } from '../../navigation/types';
+import type { LoyaltyTier } from '../../services/contentService';
 import { useLoyalty } from '../../state/LoyaltyContext';
 import { colors, fontFamily } from '../../theme';
 
@@ -38,6 +38,10 @@ export function LoyaltyHomeScreen({ navigation }: TabScreenProps<'Loyalty'>) {
     points,
     tier,
     next,
+    progress,
+    tiers,
+    apiTier,
+    pointsToNext,
     vouchers,
     coachSeen,
     dismissCoach,
@@ -56,10 +60,11 @@ export function LoyaltyHomeScreen({ navigation }: TabScreenProps<'Loyalty'>) {
   // Strip only surfaces upcoming bookings (past ones live in My Bookings · Past).
   const upcomingBookings = loyaltyBookings.filter(b => !b.past);
 
+  // Progress + "pts to next" come straight from GET /loyalty/summary.
   const subtitle = next
-    ? `${(next.min - points).toLocaleString()} pts to ${next.name}`
+    ? `${pointsToNext.toLocaleString()} pts to ${next.name}`
     : 'Maximum Flavor Unlocked';
-  const ringProgress = next ? Math.min(1, points / next.min) : 1;
+  const ringProgress = progress;
 
   const goVoucher = (voucher: Voucher) =>
     voucher.kind === 'celebration'
@@ -111,10 +116,14 @@ export function LoyaltyHomeScreen({ navigation }: TabScreenProps<'Loyalty'>) {
         </Pressable>
 
         <View style={styles.perkWrap}>
-          <TierStepper activeKey={tier.key} points={points} />
-          <TierPerkPill
-            label={`${tier.perk ?? '5% OFF'} every dine-in - auto-applied`}
+          <TierStepper
+            tiers={tiers}
+            activeKey={apiTier?.tier_key}
+            progress={progress}
           />
+          {tier.perk ? (
+            <TierPerkPill label={`${tier.perk} every dine-in - auto-applied`} />
+          ) : null}
         </View>
 
         <View style={styles.sectionHead}>
@@ -248,28 +257,37 @@ function HeaderChip({
   );
 }
 
+/**
+ * Tier ladder — one step per admin-managed tier (GET /loyalty/tiers), with the
+ * current step part-filled by the server's progress_pct. Renders nothing until
+ * the ladder arrives so the layout doesn't flash a wrong number of steps.
+ */
 function TierStepper({
+  tiers,
   activeKey,
-  points,
+  progress,
 }: {
-  activeKey: string;
-  points: number;
+  tiers: LoyaltyTier[];
+  activeKey?: string;
+  progress: number;
 }) {
+  if (tiers.length === 0) {
+    return null;
+  }
   const activeIndex = Math.max(
     0,
-    TIERS.findIndex(item => item.key === activeKey),
+    tiers.findIndex(item => item.tier_key === activeKey),
   );
-  const next = TIERS[activeIndex + 1];
-  const currentFill = next ? Math.min(1, Math.max(0.08, points / next.min)) : 1;
+  const currentFill = Math.min(1, Math.max(0.08, progress));
 
   return (
     <View style={styles.tierSteps}>
-      {TIERS.map((item, index) => (
+      {tiers.map((item, index) => (
         <View
-          key={item.key}
+          key={item.tier_key}
           style={[
             styles.tierStep,
-            { borderColor: item.color },
+            { borderColor: item.color ?? colors.brand.champagne },
             index < activeIndex && styles.tierStepActive,
             index < activeIndex && styles.tierStepCompleted,
             index === activeIndex && styles.tierStepCurrent,
@@ -280,7 +298,7 @@ function TierStepper({
               style={[
                 styles.tierStepPartial,
                 {
-                  backgroundColor: item.color,
+                  backgroundColor: item.color ?? colors.brand.champagne,
                   height: `${currentFill * 100}%`,
                 },
               ]}

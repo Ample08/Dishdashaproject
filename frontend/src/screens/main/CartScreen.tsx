@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
+  ActivityIndicator,
   Image,
   Modal,
   Pressable,
@@ -15,11 +16,13 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Icon from 'react-native-vector-icons/Ionicons';
 import { BottomSheet, Coin, ConfirmDialog, SchedulePickupSheet } from '../../components';
 import { BranchPickerSheet } from '../../components/BranchPickerSheet';
+import { OffersSheet } from '../../components/OffersSheet';
 import { Dirham } from '../../components/Dirham';
 import { Shimmer } from '../../components/Shimmer';
 import { dashboardImages } from '../../assets/dashboardImages';
-import { BRANDS, type MenuItem } from '../../data/menu';
+import { BRANDS, findItem, type MenuItem } from '../../data/menu';
 import type { RootStackScreenProps } from '../../navigation/types';
+import { fetchRecommendations } from '../../services/menuService';
 import { useCart } from '../../state/CartContext';
 import { useProfileGate } from '../../state/useProfileGate';
 import { colors, fontFamily, radius } from '../../theme';
@@ -28,58 +31,35 @@ import { colors, fontFamily, radius } from '../../theme';
  * 24 · Cart (Figma 1853:2055) — top bar, ordering-from card with pickup-timing
  * radios, line items, "Pair with your order" cross-sell rail, order note,
  * skip-cutlery toggle, tip selector, promo code, bill summary, sticky CTA.
+ *
+ * All money on this screen comes from the SERVER cart (subtotal, discount,
+ * service fee, VAT, total). The tip is a purely client-side extra shown as its
+ * own line — it is never folded into the server total.
  */
-const VAT_RATE = 0.05;
 const TIP_OPTIONS = [10, 20];
 
 type Pickup = 'now' | 'later';
-type Sheet = null | 'branch' | 'schedule';
-
-const ADDONS: MenuItem[] = [
-  {
-    id: 'addon-garlic',
-    brand: 'Karaz',
-    name: 'Garlic toum',
-    desc: 'Whipped garlic dip',
-    price: 14,
-    category: 'Sides',
-    image: dashboardImages.dishes.hummus,
-  },
-  {
-    id: 'addon-lemonade',
-    brand: 'Karaz',
-    name: 'Mint lemonade',
-    desc: 'Fresh mint · lemon',
-    price: 14,
-    category: 'Drinks',
-    image: dashboardImages.dishes.ayran,
-  },
-  {
-    id: 'addon-fries',
-    brand: 'Karaz',
-    name: 'Side fries',
-    desc: 'Crispy fries',
-    price: 18,
-    category: 'Sides',
-    image: dashboardImages.dishes.fattoush,
-  },
-  {
-    id: 'addon-baklava',
-    brand: 'Karaz',
-    name: 'Baklava (3 pcs)',
-    desc: 'Pistachio · honey',
-    price: 22,
-    category: 'Desserts',
-    image: dashboardImages.dishes.kanafeh,
-  },
-];
+type Sheet = null | 'branch' | 'schedule' | 'offers';
 
 export function CartScreen({ navigation }: RootStackScreenProps<'Cart'>) {
   const insets = useSafeAreaInsets();
   const requireProfile = useProfileGate();
-  const { lines, inc, dec, add, qtyOf, subtotal, clear } = useCart();
+  const {
+    cart,
+    lines,
+    updateQty,
+    removeLine,
+    add,
+    qtyOf,
+    inc,
+    dec,
+    clear,
+    applyPromo,
+    removePromo,
+    loading,
+  } = useCart();
 
-  const brand = BRANDS[lines[0]?.brand ?? 'Karaz'];
+  const brand = BRANDS[cart.brandKey ?? 'Karaz'];
   const [sheet, setSheet] = useState<Sheet>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [branchName, setBranchName] = useState(brand.branch);
@@ -89,16 +69,72 @@ export function CartScreen({ navigation }: RootStackScreenProps<'Cart'>) {
   const [skipCutlery, setSkipCutlery] = useState(false);
   const [note, setNote] = useState('');
   const [promo, setPromo] = useState('');
+  const [promoError, setPromoError] = useState<string | null>(null);
+  const [promoBusy, setPromoBusy] = useState(false);
 
-  // Confirmation dialog: remove a single item or clear the whole cart.
+  // "Pair with your order" — real suggestions for the first line's dish.
+  const [recommendations, setRecommendations] = useState<MenuItem[]>([]);
+  const firstSlug = lines[0]?.slug;
+
+  useEffect(() => {
+    if (!firstSlug) {
+      setRecommendations([]);
+      return;
+    }
+    let alive = true;
+    fetchRecommendations(firstSlug, 6).then(items => {
+      if (alive) {
+        setRecommendations(items);
+      }
+    });
+    return () => {
+      alive = false;
+    };
+  }, [firstSlug]);
+
+  // Confirmation dialog: remove a single line or clear the whole cart.
   const [confirm, setConfirm] = useState<
-    null | { kind: 'remove'; id: string; name: string } | { kind: 'clear' }
+    null | { kind: 'remove'; id: number; name: string } | { kind: 'clear' }
   >(null);
 
   const empty = lines.length === 0;
-  const vat = subtotal * VAT_RATE;
-  const total = empty ? 0 : subtotal + tip + vat;
   const fmt = (n: number) => (Number.isInteger(n) ? `${n}` : n.toFixed(2));
+  // Server total + the client-side tip, shown separately in the bill.
+  const payable = empty ? 0 : cart.total + tip;
+
+  const onApplyPromo = async () => {
+    const code = promo.trim();
+    if (!code || promoBusy) {
+      return;
+    }
+    setPromoBusy(true);
+    setPromoError(null);
+    const result = await applyPromo(code);
+    setPromoBusy(false);
+    if (!result.ok) {
+      // e.g. "Minimum order of AED 50.00 required"
+      setPromoError(result.message ?? 'That code could not be applied.');
+    } else {
+      setPromo('');
+    }
+  };
+
+  const onRemovePromo = async () => {
+    setPromoError(null);
+    await removePromo();
+  };
+
+  /** Tapped a code in the offers sheet — apply it straight away. */
+  const onPickOffer = async (code: string) => {
+    setSheet(null);
+    setPromoError(null);
+    setPromoBusy(true);
+    const result = await applyPromo(code);
+    setPromoBusy(false);
+    if (!result.ok) {
+      setPromoError(result.message ?? 'That code could not be applied.');
+    }
+  };
 
   return (
     <View style={styles.root}>
@@ -213,65 +249,85 @@ export function CartScreen({ navigation }: RootStackScreenProps<'Cart'>) {
           </View>
         ) : (
           <View style={styles.itemsList}>
-            {lines.map(line => (
-              <View key={line.id} style={styles.lineCard}>
-                <Image
-                  source={line.image}
-                  style={styles.cardImg}
-                  resizeMode="cover"
-                />
-                <View style={styles.cardInfo}>
-                  <View style={styles.cardHead}>
-                    <Text style={styles.cardName} numberOfLines={1}>
-                      {line.name}
-                    </Text>
-                    <Text style={styles.cardDesc} numberOfLines={1}>
-                      {line.desc}
-                    </Text>
-                  </View>
-                  <View style={styles.cardBottom}>
-                    <View style={styles.priceRow}>
-                      <Dirham size={13} color={colors.text.primary} />
-                      <Text style={styles.price}>{line.price * line.qty}</Text>
+            {lines.map(line => {
+              // The server cart carries no artwork — reuse the bundled image.
+              const art =
+                findItem(line.slug)?.image ?? dashboardImages.dishes.hummus;
+              // Chosen modifiers + add-ons, e.g. "Extra Hot · Saffron rice".
+              const choices = [
+                ...line.options.map(o => o.label),
+                ...line.addons.map(a =>
+                  a.qty > 1 ? `${a.name} ×${a.qty}` : a.name,
+                ),
+              ].join(' · ');
+
+              return (
+                <View key={line.id} style={styles.lineCard}>
+                  <Image
+                    source={art}
+                    style={styles.cardImg}
+                    resizeMode="cover"
+                  />
+                  <View style={styles.cardInfo}>
+                    <View style={styles.cardHead}>
+                      <Text style={styles.cardName} numberOfLines={1}>
+                        {line.name}
+                      </Text>
+                      {choices ? (
+                        <Text style={styles.cardDesc} numberOfLines={2}>
+                          {choices}
+                        </Text>
+                      ) : null}
+                      {line.specialInstructions ? (
+                        <Text style={styles.cardNote} numberOfLines={2}>
+                          “{line.specialInstructions}”
+                        </Text>
+                      ) : null}
                     </View>
-                    <View style={styles.stepper}>
-                      <Pressable
-                        onPress={() =>
-                          line.qty === 1
-                            ? setConfirm({
-                                kind: 'remove',
-                                id: line.id,
-                                name: line.name,
-                              })
-                            : dec(line.id)
-                        }
-                        hitSlop={6}
-                        style={styles.stepBtn}
-                      >
-                        <Icon
-                          name={line.qty === 1 ? 'trash-outline' : 'remove'}
-                          size={15}
-                          color={colors.brand.navy}
-                        />
-                      </Pressable>
-                      <Text style={styles.qty}>{line.qty}</Text>
-                      <Pressable
-                        onPress={() => inc(line.id)}
-                        hitSlop={6}
-                        style={styles.stepBtn}
-                      >
-                        <Icon name="add" size={15} color={colors.brand.navy} />
-                      </Pressable>
+                    <View style={styles.cardBottom}>
+                      <View style={styles.priceRow}>
+                        <Dirham size={13} color={colors.text.primary} />
+                        <Text style={styles.price}>{fmt(line.lineTotal)}</Text>
+                      </View>
+                      <View style={styles.stepper}>
+                        <Pressable
+                          onPress={() =>
+                            line.qty === 1
+                              ? setConfirm({
+                                  kind: 'remove',
+                                  id: line.id,
+                                  name: line.name,
+                                })
+                              : updateQty(line.id, line.qty - 1)
+                          }
+                          hitSlop={6}
+                          style={styles.stepBtn}
+                        >
+                          <Icon
+                            name={line.qty === 1 ? 'trash-outline' : 'remove'}
+                            size={15}
+                            color={colors.brand.navy}
+                          />
+                        </Pressable>
+                        <Text style={styles.qty}>{line.qty}</Text>
+                        <Pressable
+                          onPress={() => updateQty(line.id, line.qty + 1)}
+                          hitSlop={6}
+                          style={styles.stepBtn}
+                        >
+                          <Icon name="add" size={15} color={colors.brand.navy} />
+                        </Pressable>
+                      </View>
                     </View>
                   </View>
                 </View>
-              </View>
-            ))}
+              );
+            })}
           </View>
         )}
 
         {/* Cross-sell rail */}
-        {!empty && (
+        {!empty && recommendations.length > 0 && (
           <View style={styles.crossSell}>
             <Text style={styles.sectionTitle}>Pair with your order</Text>
             <ScrollView
@@ -279,7 +335,7 @@ export function CartScreen({ navigation }: RootStackScreenProps<'Cart'>) {
               showsHorizontalScrollIndicator={false}
               contentContainerStyle={styles.railRow}
             >
-              {ADDONS.map(a => {
+              {recommendations.map(a => {
                 const q = qtyOf(a.id);
                 return (
                   <View key={a.id} style={styles.squareCard}>
@@ -440,36 +496,92 @@ export function CartScreen({ navigation }: RootStackScreenProps<'Cart'>) {
 
         {/* Promo code */}
         <View style={styles.card}>
-          <Text style={styles.eyebrow}>PROMO CODE</Text>
-          <View style={styles.promoRow}>
-            <View style={styles.promoField}>
-              <Icon
-                name="pricetag-outline"
-                size={16}
-                color={colors.text.tertiary}
-              />
-              <TextInput
-                style={styles.promoInput}
-                value={promo}
-                onChangeText={setPromo}
-                placeholder="Enter promo code"
-                placeholderTextColor={colors.text.tertiary}
-                autoCapitalize="characters"
-              />
-            </View>
-            <Pressable style={styles.promoApply}>
-              <Text style={styles.promoApplyText}>Apply</Text>
-            </Pressable>
+          <View style={styles.promoHead}>
+            <Text style={styles.eyebrow}>PROMO CODE</Text>
+            {!cart.promoCode && !empty ? (
+              <Pressable
+                hitSlop={8}
+                onPress={() => setSheet('offers')}
+                accessibilityRole="button">
+                <Text style={styles.viewOffers}>View offers</Text>
+              </Pressable>
+            ) : null}
           </View>
+
+          {cart.promoCode ? (
+            // Applied — show the code, the discount it earned, and a way out.
+            <View style={styles.promoApplied}>
+              <Icon
+                name="pricetag"
+                size={16}
+                color={colors.brand.navy}
+              />
+              <View style={styles.promoAppliedText}>
+                <Text style={styles.promoAppliedCode}>{cart.promoCode}</Text>
+                <Text style={styles.promoAppliedSub}>
+                  {cart.promo?.description ?? 'Discount applied'} · −
+                  {fmt(cart.discount)} AED
+                </Text>
+              </View>
+              <Pressable hitSlop={8} onPress={onRemovePromo}>
+                <Text style={styles.promoRemove}>Remove</Text>
+              </Pressable>
+            </View>
+          ) : (
+            <>
+              <View style={styles.promoRow}>
+                <View style={styles.promoField}>
+                  <Icon
+                    name="pricetag-outline"
+                    size={16}
+                    color={colors.text.tertiary}
+                  />
+                  <TextInput
+                    style={styles.promoInput}
+                    value={promo}
+                    onChangeText={t => {
+                      setPromo(t);
+                      setPromoError(null);
+                    }}
+                    placeholder="Enter promo code"
+                    placeholderTextColor={colors.text.tertiary}
+                    autoCapitalize="characters"
+                    onSubmitEditing={onApplyPromo}
+                  />
+                </View>
+                <Pressable
+                  style={[styles.promoApply, promoBusy && styles.promoApplyBusy]}
+                  disabled={promoBusy}
+                  onPress={onApplyPromo}
+                >
+                  {promoBusy ? (
+                    <ActivityIndicator size="small" color={colors.brand.ivory} />
+                  ) : (
+                    <Text style={styles.promoApplyText}>Apply</Text>
+                  )}
+                </Pressable>
+              </View>
+              {promoError ? (
+                <Text style={styles.promoError}>{promoError}</Text>
+              ) : null}
+            </>
+          )}
         </View>
 
-        {/* Bill summary */}
+        {/* Bill summary — every figure below comes from the server cart. */}
         {!empty && (
           <View style={styles.card}>
             <Text style={styles.eyebrow}>BILL SUMMARY</Text>
-            <BillRow label="Subtotal" value={fmt(subtotal)} />
-            <BillRow label="Tip" value={fmt(tip)} />
-            <BillRow label="VAT (5%)" value={fmt(vat)} />
+            <BillRow label="Subtotal" value={fmt(cart.subtotal)} />
+            {cart.discount > 0 ? (
+              <BillRow
+                label={`Discount${cart.promoCode ? ` (${cart.promoCode})` : ''}`}
+                value={`−${fmt(cart.discount)}`}
+              />
+            ) : null}
+            <BillRow label="Service fee" value={fmt(cart.serviceFee)} />
+            <BillRow label="VAT" value={fmt(cart.vat)} />
+            <BillRow label="Tip (added at payment)" value={fmt(tip)} />
             <View style={styles.cardDivider} />
             <View style={styles.pointsStrip}>
               {/* <Icon
@@ -487,7 +599,7 @@ export function CartScreen({ navigation }: RootStackScreenProps<'Cart'>) {
               <Text style={styles.totalLabel}>Total</Text>
               <View style={styles.priceRow}>
                 <Dirham size={15} color={colors.text.primary} />
-                <Text style={styles.totalValue}>{fmt(total)}</Text>
+                <Text style={styles.totalValue}>{fmt(payable)}</Text>
               </View>
             </View>
           </View>
@@ -500,8 +612,8 @@ export function CartScreen({ navigation }: RootStackScreenProps<'Cart'>) {
         pointerEvents="box-none"
       >
         <Pressable
-          style={[styles.cta, empty && styles.ctaDisabled]}
-          disabled={empty}
+          style={[styles.cta, (empty || loading) && styles.ctaDisabled]}
+          disabled={empty || loading}
           accessibilityRole="button"
           onPress={() =>
             requireProfile(
@@ -515,7 +627,7 @@ export function CartScreen({ navigation }: RootStackScreenProps<'Cart'>) {
           <View style={styles.ctaIcon}>
             <Dirham size={14} color={colors.brand.navy} />
           </View>
-          <Text style={styles.ctaText}>{fmt(total)}</Text>
+          <Text style={styles.ctaText}>{fmt(payable)}</Text>
         </Pressable>
       </View>
 
@@ -532,6 +644,16 @@ export function CartScreen({ navigation }: RootStackScreenProps<'Cart'>) {
       </BottomSheet>
 
       {/* Schedule pickup sheet */}
+      {/* Available offers — codes from /promos, each checked via /promo/validate */}
+      <BottomSheet visible={sheet === 'offers'} onClose={() => setSheet(null)}>
+        <OffersSheet
+          brand={cart.brandKey ?? undefined}
+          amount={cart.subtotal}
+          onApply={onPickOffer}
+          onClose={() => setSheet(null)}
+        />
+      </BottomSheet>
+
       <BottomSheet visible={sheet === 'schedule'} onClose={() => setSheet(null)}>
         <SchedulePickupSheet
           initialLabel={scheduleLabel}
@@ -595,7 +717,7 @@ export function CartScreen({ navigation }: RootStackScreenProps<'Cart'>) {
           if (confirm?.kind === 'clear') {
             clear();
           } else if (confirm?.kind === 'remove') {
-            dec(confirm.id);
+            removeLine(confirm.id);
           }
           setConfirm(null);
         }}
@@ -746,7 +868,7 @@ const styles = StyleSheet.create({
   // line item
   lineCard: {
     flexDirection: 'row',
-    height: 120,
+    minHeight: 120,
     backgroundColor: colors.brand.white,
     borderRadius: radius.card,
     borderWidth: 1,
@@ -770,6 +892,12 @@ const styles = StyleSheet.create({
     fontFamily: fontFamily.bodyRegular,
     fontSize: 11,
     color: colors.text.secondary,
+  },
+  cardNote: {
+    fontFamily: fontFamily.bodyRegular,
+    fontSize: 11,
+    fontStyle: 'italic',
+    color: colors.text.tertiary,
   },
   cardBottom: {
     flexDirection: 'row',
@@ -947,6 +1075,16 @@ const styles = StyleSheet.create({
   tipBtnTextActive: { color: colors.brand.ivory },
 
   // promo
+  promoHead: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  viewOffers: {
+    fontFamily: fontFamily.bodyBold,
+    fontSize: 12,
+    color: colors.brand.karaz,
+  },
   promoRow: { flexDirection: 'row', gap: 8 },
   promoField: {
     flex: 1,
@@ -972,10 +1110,41 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  promoApplyBusy: { opacity: 0.7 },
   promoApplyText: {
     fontFamily: fontFamily.bodyBold,
     fontSize: 14,
     color: colors.brand.ivory,
+  },
+  promoError: {
+    fontFamily: fontFamily.bodyMedium,
+    fontSize: 12,
+    color: colors.status.error,
+  },
+  promoApplied: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: 'rgba(178,209,142,0.22)',
+    borderRadius: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+  },
+  promoAppliedText: { flex: 1, gap: 2 },
+  promoAppliedCode: {
+    fontFamily: fontFamily.bodyBold,
+    fontSize: 14,
+    color: colors.text.primary,
+  },
+  promoAppliedSub: {
+    fontFamily: fontFamily.bodyRegular,
+    fontSize: 11,
+    color: colors.text.secondary,
+  },
+  promoRemove: {
+    fontFamily: fontFamily.bodyBold,
+    fontSize: 12,
+    color: colors.status.error,
   },
 
   // bill

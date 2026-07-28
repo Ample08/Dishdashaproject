@@ -1,5 +1,6 @@
-import React, {useState} from 'react';
+import React, {useCallback, useEffect, useState} from 'react';
 import {
+  ActivityIndicator,
   Pressable,
   ScrollView,
   StatusBar,
@@ -17,10 +18,16 @@ import {TableViz} from '../../components/TableViz';
 import {
   MAX_GUESTS,
   MIN_GUESTS,
+  toISODate,
   type SeatingArea,
   type ShishaPref,
 } from '../../data/reservations';
 import type {RootStackScreenProps} from '../../navigation/types';
+import {apiErrorMessage} from '../../services/api';
+import {
+  fetchAvailability,
+  type Availability,
+} from '../../services/reservationService';
 import {useReservations} from '../../state/ReservationContext';
 import {colors, fontFamily, radius} from '../../theme';
 
@@ -50,6 +57,42 @@ export function WhenTableScreen({
   // Functional clamp so rapid +/- taps never drop or double-count.
   const changeGuests = (delta: number) =>
     setGuests(g => Math.min(MAX_GUESTS, Math.max(MIN_GUESTS, g + delta)));
+
+  /* --------------------------- live table capacity -------------------------- */
+  // The party size decides how many tables are needed, so availability has to
+  // be re-checked every time the stepper moves.
+  const branch = draft.branch ?? 'dubai-mall';
+  const isoDate = draft.date ?? toISODate(new Date());
+
+  const [availability, setAvailability] = useState<Availability | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
+
+  useEffect(() => {
+    let alive = true;
+    setLoading(true);
+    setError(null);
+    fetchAvailability(branch, {date: isoDate, guests})
+      .then(data => {
+        if (alive) setAvailability(data);
+      })
+      .catch(err => {
+        if (!alive) return;
+        setAvailability(null);
+        setError(apiErrorMessage(err, "Couldn't check table availability"));
+      })
+      .finally(() => {
+        if (alive) setLoading(false);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [branch, isoDate, guests, reloadKey]);
+
+  const retry = useCallback(() => setReloadKey(k => k + 1), []);
+
+  const openCount = availability?.available_slots.length ?? 0;
 
   const seatingOpts: Option<SeatingArea>[] = [
     {value: 'indoor', label: 'Indoor', set: 'ion', icon: 'home-outline'},
@@ -107,6 +150,44 @@ export function WhenTableScreen({
 
         <Text style={styles.h2}>How many guests?</Text>
         <TableViz count={guests} onChange={changeGuests} />
+
+        {loading ? (
+          <View style={styles.capacity}>
+            <ActivityIndicator size="small" color={colors.brand.navy} />
+            <Text style={styles.capacityText}>Checking tables for {guests}…</Text>
+          </View>
+        ) : error ? (
+          <View style={styles.capacity}>
+            <Icon name="cloud-offline-outline" size={16} color={colors.status.error} />
+            <Text style={styles.capacityText}>{error}</Text>
+            <Pressable onPress={retry} accessibilityRole="button">
+              <Text style={styles.capacityRetry}>Retry</Text>
+            </Pressable>
+          </View>
+        ) : availability && !availability.is_open ? (
+          <View style={styles.capacity}>
+            <Icon name="moon-outline" size={16} color={colors.brand.navy} />
+            <Text style={styles.capacityText}>
+              {availability.branch_name} isn't taking bookings right now.
+            </Text>
+          </View>
+        ) : availability ? (
+          <View style={styles.capacity}>
+            <Icon
+              name={openCount > 0 ? 'checkmark-circle-outline' : 'alert-circle-outline'}
+              size={16}
+              color={openCount > 0 ? colors.brand.navy : colors.status.error}
+            />
+            <Text style={styles.capacityText}>
+              {openCount > 0
+                ? `Tables available for ${guests} — ` +
+                  `${availability.tables_required} table` +
+                  `${availability.tables_required === 1 ? '' : 's'} for your party. ` +
+                  `Pick a time next.`
+                : `No tables for ${guests} on this date. Try a smaller party or another day.`}
+            </Text>
+          </View>
+        ) : null}
       </ScrollView>
 
       <View style={[styles.footer, {paddingBottom: insets.bottom + 8}]}>
@@ -216,6 +297,31 @@ const styles = StyleSheet.create({
     color: colors.brand.navy,
     marginTop: 26,
     marginBottom: 10,
+  },
+
+  capacity: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginTop: 14,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    borderRadius: radius.card,
+    backgroundColor: colors.brand.white,
+    borderWidth: 1,
+    borderColor: 'rgba(28,35,48,0.12)',
+  },
+  capacityText: {
+    flex: 1,
+    fontFamily: fontFamily.bodyMedium,
+    fontSize: 12,
+    color: colors.text.secondary,
+  },
+  capacityRetry: {
+    fontFamily: fontFamily.bodyBold,
+    fontSize: 12,
+    color: colors.brand.navy,
+    textDecorationLine: 'underline',
   },
 
   footer: {backgroundColor: colors.brand.ivory, paddingTop: 6},

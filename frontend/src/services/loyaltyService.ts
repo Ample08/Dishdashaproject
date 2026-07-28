@@ -7,6 +7,7 @@ import {
   type PointEntry,
   type Voucher,
 } from '../data/loyalty';
+import type {LoyaltyTier} from './contentService';
 import type {BrandKey} from '../data/menu';
 
 /** Local photo per experience key (the API doesn't ship images). */
@@ -82,9 +83,30 @@ function mapVoucher(a: ApiVoucher): Voucher {
   };
 }
 
-export async function fetchSummary(): Promise<{points: number}> {
+/**
+ * GET /api/app/loyalty/summary — balance **and** the resolved tier.
+ * Tiers come from the admin-managed `loyalty_tiers` table, so the app no
+ * longer derives them from a hardcoded threshold table.
+ */
+export type LoyaltySummary = {
+  points: number;
+  tier: LoyaltyTier | null;
+  next_tier: LoyaltyTier | null;
+  points_to_next: number;
+  /** 0–100 within the current tier band. */
+  progress_pct: number;
+};
+
+export async function fetchSummary(): Promise<LoyaltySummary> {
   const res = await api.get('/api/app/loyalty/summary');
-  return unwrap(res);
+  const raw = unwrap<Partial<LoyaltySummary>>(res) ?? {};
+  return {
+    points: Number(raw.points ?? 0),
+    tier: raw.tier ?? null,
+    next_tier: raw.next_tier ?? null,
+    points_to_next: Number(raw.points_to_next ?? 0),
+    progress_pct: Number(raw.progress_pct ?? 0),
+  };
 }
 
 export async function fetchVouchers(): Promise<Voucher[]> {
@@ -166,9 +188,81 @@ export async function fetchPointHistory(): Promise<PointEntry[]> {
   }));
 }
 
+/** One bookable slot for an experience on a given date. */
+export type ExperienceSlot = {
+  time: string; // '18:00' — what the book endpoint expects
+  label: string; // display copy, e.g. '6:00 PM'
+  available: boolean;
+  capacity: number;
+  remaining: number;
+  reason: string | null; // 'Fully booked' etc. when unavailable
+};
+
+export type ExperienceAvailability = {
+  exp_key: string;
+  title: string;
+  active: boolean;
+  date: string; // 'YYYY-MM-DD'
+  guests: number;
+  /** False when the experience simply isn't offered on that date. */
+  open_on_date: boolean;
+  /** Weekday short names the experience runs on, e.g. ['Fri','Sat']. */
+  days: string[];
+  min_party: number | null;
+  max_party: number | null;
+  party_size_required: boolean;
+  slots: ExperienceSlot[];
+};
+
+/**
+ * GET /api/app/loyalty/experiences/{key}/availability?date=&guests=
+ * Drives the Experience Detail date/time pickers — booking a slot that came
+ * back unavailable is rejected with a 400 by the book endpoint.
+ */
+export async function fetchExperienceAvailability(
+  key: string,
+  date: string,
+  guests = 1,
+): Promise<ExperienceAvailability> {
+  const res = await api.get(
+    `/api/app/loyalty/experiences/${key}/availability`,
+    {params: {date, guests}},
+  );
+  const raw = unwrap<Partial<ExperienceAvailability>>(res) ?? {};
+  return {
+    exp_key: raw.exp_key ?? key,
+    title: raw.title ?? '',
+    active: raw.active ?? true,
+    date: raw.date ?? date,
+    guests: Number(raw.guests ?? guests),
+    open_on_date: raw.open_on_date ?? false,
+    days: Array.isArray(raw.days) ? raw.days : [],
+    min_party: raw.min_party ?? null,
+    max_party: raw.max_party ?? null,
+    party_size_required: raw.party_size_required ?? false,
+    slots: Array.isArray(raw.slots) ? raw.slots : [],
+  };
+}
+
+export type BookExperienceInput = {
+  /** 'YYYY-MM-DD' — required for the server-side slot capacity check. */
+  date?: string;
+  /** 'HH:mm' as returned by /availability. */
+  time?: string;
+  guests?: number;
+  dateLabel?: string;
+  inDays?: number;
+};
+
+/**
+ * POST /api/app/loyalty/experiences/{key}/book.
+ * Rejects with 400 when the balance is short, the slot is full or not
+ * offered, or the experience is inactive — the axios error is left to
+ * propagate so callers can surface the server's message.
+ */
 export async function bookExperience(
   key: string,
-  payload?: {dateLabel?: string; inDays?: number},
+  payload?: BookExperienceInput,
 ): Promise<LoyaltyBooking> {
   const res = await api.post(`/api/app/loyalty/experiences/${key}/book`, payload ?? {});
   return unwrap<LoyaltyBooking>(res);

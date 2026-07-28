@@ -7,18 +7,29 @@ import Animated, {
   withRepeat,
   withTiming,
 } from 'react-native-reanimated';
-import {EARN_MARQUEE} from '../../data/loyalty';
+import {fetchEarnWays, useRemote} from '../../services/contentService';
 import {colors, fontFamily} from '../../theme';
+
+const SEP = '     ✦     ';
 
 /**
  * EarnMarquee (Figma 4039:178) — the looping ticker under the loyalty header.
- * Two copies of the same text scroll left seamlessly.
+ * Two copies of the same text scroll left seamlessly. Copy is the admin-managed
+ * "ways to earn" list (GET /api/app/loyalty/earn-ways).
+ *
+ * There's no loading/error UI here by design — it's a decorative ticker, so it
+ * simply renders nothing (collapsing to zero height) until the copy arrives or
+ * if the request fails.
  */
-const TEXT = EARN_MARQUEE.join('     ✦     ') + '     ✦     ';
-
 export function EarnMarquee() {
   const [w, setW] = useState(0);
   const x = useSharedValue(0);
+  const {data: earnWays} = useRemote(fetchEarnWays, []);
+
+  const lines = (earnWays ?? []).map(way =>
+    way.points > 0 ? `${way.title} · ${way.points} pts` : way.title,
+  );
+  const text = lines.length ? lines.join(SEP) + SEP : '';
 
   useEffect(() => {
     if (w > 0) {
@@ -29,9 +40,15 @@ export function EarnMarquee() {
         false,
       );
     }
-  }, [w, x]);
+  }, [w, x, text]);
 
   const style = useAnimatedStyle(() => ({transform: [{translateX: x.value}]}));
+
+  if (!text) {
+    return null;
+  }
+
+  const TEXT = text;
 
   return (
     <View style={styles.root} pointerEvents="none">

@@ -8,11 +8,18 @@ type ApiBranch = {
   area: string;
   rating: number | string;
   rating_count: string;
-  // Backend sends these as JSON-encoded strings, e.g. '["Arabic","Turkish"]'.
+  // These are real arrays now; the string branch is kept because parseList
+  // costs nothing and older backends round-trip them as JSON text.
   tags: string[] | string | null;
   highlight: string;
   most_loved: string;
   facts: string[] | string | null;
+  address: string | null;
+  phone: string | null;
+  opening_time: string | null;
+  closing_time: string | null;
+  total_tables: number | null;
+  is_open: boolean | null;
 };
 
 /** Normalize a backend list field (JSON string or array) to a string[]. */
@@ -39,10 +46,15 @@ type ApiBooking = {
   date_label: string;
   date_full: string;
   time_label: string;
+  booking_date: string | null;
+  booking_time: string | null;
   guests: number;
   seating_label: string;
   note: string | null;
   status: Booking['status'];
+  cancellation_reason: string | null;
+  cancellation_notes: string | null;
+  cancelled_at: string | null;
 };
 
 export type CreateBookingInput = {
@@ -52,6 +64,10 @@ export type CreateBookingInput = {
   dateLabel: string;
   dateFull: string;
   timeLabel: string;
+  /** 'YYYY-MM-DD'. Required for the server-side capacity check. */
+  date?: string;
+  /** 'HH:mm' 24-hour slot start. Required for the capacity check. */
+  time?: string;
   guests: number;
   seatingLabel: string;
   note?: string;
@@ -66,12 +82,76 @@ function mapBooking(a: ApiBooking): Booking {
     dateLabel: a.date_label,
     dateFull: a.date_full,
     timeLabel: a.time_label,
+    date: a.booking_date ?? undefined,
+    time: a.booking_time ?? undefined,
     guests: a.guests,
     seatingLabel: a.seating_label,
     note: a.note ?? undefined,
     status: a.status,
+    cancellationReason: a.cancellation_reason ?? undefined,
+    cancellationNotes: a.cancellation_notes ?? undefined,
+    cancelledAt: a.cancelled_at ?? undefined,
   };
 }
+
+/* ------------------------------ availability ------------------------------ */
+
+/** One bookable (or blocked) seating time returned by the availability API. */
+export type AvailabilitySlot = {
+  /** 24-hour slot start, e.g. '19:30'. This is what create/update expect. */
+  time: string;
+  /** Display form, e.g. '7:30 PM'. */
+  label: string;
+  available: boolean;
+  tables_available: number;
+  tables_required: number;
+  /** Why it's blocked — 'Fully booked', 'Branch is closed', … Null when open. */
+  reason: string | null;
+};
+
+export type Availability = {
+  branch_key: BranchKey;
+  branch_name: string;
+  date: string;
+  guests: number;
+  is_open: boolean;
+  opening_time: string;
+  closing_time: string;
+  slot_minutes: number;
+  booking_duration_minutes: number;
+  total_tables: number;
+  max_guests_per_table: number;
+  tables_required: number;
+  available_slots: AvailabilitySlot[];
+  unavailable_slots: AvailabilitySlot[];
+  /** Every slot in the day, available or not — what the When screen renders. */
+  slots: AvailabilitySlot[];
+};
+
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+/**
+ * GET /api/app/branches/{key}/availability — real table availability for a
+ * branch on a date, for a given party size.
+ *
+ * `date` must be 'YYYY-MM-DD' (the API 400s on display labels). A booking
+ * holds its tables for `booking_duration_minutes`, so it blocks every slot it
+ * overlaps, not just its start.
+ */
+export async function fetchAvailability(
+  branchKey: BranchKey,
+  {date, guests}: {date: string; guests: number},
+): Promise<Availability> {
+  if (!ISO_DATE.test(date)) {
+    throw new Error(`availability date must be YYYY-MM-DD, got "${date}"`);
+  }
+  const res = await api.get(`/api/app/branches/${branchKey}/availability`, {
+    params: {date, guests},
+  });
+  return unwrap<Availability>(res);
+}
+
+/* -------------------------------- branches -------------------------------- */
 
 /** Refresh the bundled branch catalog text in place (keeps local photos). */
 export async function hydrateBranches(): Promise<boolean> {
@@ -89,12 +169,20 @@ export async function hydrateBranches(): Promise<boolean> {
       target.highlight = b.highlight;
       target.mostLoved = b.most_loved;
       target.facts = parseList(b.facts) ?? target.facts;
+      target.address = b.address ?? undefined;
+      target.phone = b.phone ?? undefined;
+      target.openingTime = b.opening_time ?? undefined;
+      target.closingTime = b.closing_time ?? undefined;
+      target.totalTables = b.total_tables ?? undefined;
+      target.isOpen = b.is_open ?? undefined;
     });
     return true;
   } catch {
     return false;
   }
 }
+
+/* -------------------------------- bookings -------------------------------- */
 
 export async function fetchBookings(): Promise<Booking[]> {
   const res = await api.get('/api/app/bookings');
@@ -111,24 +199,49 @@ export async function fetchBooking(ref: string): Promise<Booking | null> {
   }
 }
 
+/**
+ * POST /api/app/bookings. Send `date`/`time` alongside the display labels —
+ * without them the server skips the capacity check. Rejects with 400 when the
+ * slot is full or outside opening hours; the reason is in the response message.
+ */
 export async function createBooking(input: CreateBookingInput): Promise<Booking> {
   const res = await api.post('/api/app/bookings', input);
   return mapBooking(unwrap<ApiBooking>(res));
 }
 
-export async function cancelBooking(ref: string): Promise<Booking> {
-  const res = await api.post(`/api/app/bookings/${ref}/cancel`);
+/** POST /api/app/bookings/{ref}/cancel — records the reason the sheet collects. */
+export async function cancelBooking(
+  ref: string,
+  {reason, notes}: {reason?: string; notes?: string} = {},
+): Promise<Booking> {
+  const res = await api.post(`/api/app/bookings/${ref}/cancel`, {reason, notes});
   return mapBooking(unwrap<ApiBooking>(res));
 }
 
+/**
+ * PATCH /api/app/bookings/{ref}. Rescheduling re-checks slot capacity, so pass
+ * `date`/`time` (machine-readable) — 400 when the new slot is full.
+ */
 export async function updateBooking(
   ref: string,
-  patch: {guests?: number; note?: string; timeLabel?: string},
+  patch: {
+    guests?: number;
+    note?: string;
+    timeLabel?: string;
+    dateLabel?: string;
+    /** 'YYYY-MM-DD' */
+    date?: string;
+    /** 'HH:mm' 24-hour */
+    time?: string;
+  },
 ): Promise<Booking> {
   const body: Record<string, unknown> = {};
   if (patch.guests !== undefined) body.guests = patch.guests;
   if (patch.note !== undefined) body.note = patch.note;
   if (patch.timeLabel !== undefined) body.time_label = patch.timeLabel;
+  if (patch.dateLabel !== undefined) body.date_label = patch.dateLabel;
+  if (patch.date !== undefined) body.date = patch.date;
+  if (patch.time !== undefined) body.time = patch.time;
   const res = await api.patch(`/api/app/bookings/${ref}`, body);
   return mapBooking(unwrap<ApiBooking>(res));
 }

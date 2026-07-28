@@ -1,5 +1,6 @@
 import React, {useState} from 'react';
 import {
+  ActivityIndicator,
   Linking,
   Pressable,
   ScrollView,
@@ -16,7 +17,6 @@ import {BookingReviewSheet} from '../../components/loyalty/BookingReviewSheet';
 import {LoyaltyHeader} from '../../components/loyalty/LoyaltyHeader';
 import {
   BOOKING_STATUS_META,
-  bookingById,
   loyaltyColors,
   type LoyaltyBooking,
 } from '../../data/loyalty';
@@ -46,17 +46,26 @@ function pointsLabel(status: LoyaltyBooking['status']): string {
 export function LoyaltyBookingDetailScreen({navigation, route}: Props) {
   const insets = useSafeAreaInsets();
   const [reviewOpen, setReviewOpen] = useState(false);
-  const {loyaltyBookings} = useLoyalty();
-  const booking =
-    loyaltyBookings.find(b => b.id === route.params.bookingId) ??
-    bookingById(route.params.bookingId);
+  const {loyaltyBookings, loaded} = useLoyalty();
+  // API-only — the booking comes from GET /api/app/loyalty/bookings (no static
+  // fallback). There's no single-booking endpoint, so we read it from the list.
+  const booking = loyaltyBookings.find(b => b.id === route.params.bookingId);
 
   if (!booking) {
+    // While the list is still loading, don't flash "not found" — the upcoming
+    // booking is usually there once the fetch lands.
     return (
       <View style={styles.root}>
         <StatusBar barStyle="light-content" />
         <LoyaltyHeader title="Booking Detail" onBack={navigation.goBack} />
-        <Text style={styles.missing}>Booking not found.</Text>
+        {loaded ? (
+          <Text style={styles.missing}>Booking not found.</Text>
+        ) : (
+          <ActivityIndicator
+            style={styles.loading}
+            color={colors.brand.pistachio}
+          />
+        )}
       </View>
     );
   }
@@ -245,6 +254,7 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     paddingVertical: 32,
   },
+  loading: {paddingVertical: 40},
   scroll: {paddingHorizontal: 20, paddingTop: 8, gap: 19},
 
   // Hero

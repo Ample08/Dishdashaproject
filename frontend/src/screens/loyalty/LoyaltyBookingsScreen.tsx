@@ -44,7 +44,8 @@ export function LoyaltyBookingsScreen({
             <Pressable
               key={t}
               style={[styles.toggleBtn, tab === t && styles.toggleOn]}
-              onPress={() => setTab(t)}>
+              onPress={() => setTab(t)}
+              >
               <Text style={[styles.toggleText, tab === t && styles.toggleTextOn]}>
                 {t}
               </Text>
@@ -67,11 +68,11 @@ export function LoyaltyBookingsScreen({
               <View key={`${tab}-${b.id}`} style={styles.cardShell}>
                 <Pressable
                   style={({pressed}) => [styles.card, pressed && styles.cardPressed]}
-                  onPress={() =>
-                    navigation.navigate('LoyaltyBookingDetail', {
-                      bookingId: b.id,
-                    })
-                  }
+                  // onPress={() =>
+                  //   navigation.navigate('LoyaltyBookingDetail', {
+                  //     bookingId: b.id,
+                  //   })
+                  // }
                   accessibilityRole="button"
                   accessibilityLabel={`${b.title ?? 'Booking'}, ${sm.label.toLowerCase()}`}>
                   <Animated.View

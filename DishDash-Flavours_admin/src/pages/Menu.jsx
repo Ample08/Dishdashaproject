@@ -4,13 +4,17 @@ import { useAuth } from '../context/AuthContext.jsx'
 import { canManage } from '../config/roles.js'
 import { money } from '../config/app.js'
 import PageHeader from '../components/ui/PageHeader.jsx'
-import { menuPages } from '../data/db.js'
+import MenuPagesTab from '../components/menu/MenuPagesTab.jsx'
+import CategoriesTab from '../components/menu/CategoriesTab.jsx'
+import AddonsTab from '../components/menu/AddonsTab.jsx'
+import ModifiersModal from '../components/menu/ModifiersModal.jsx'
 import * as menuApi from '../api/menu.js'
 
 const PAGE_SIZE = 12
 const TABS = [
   { key: 'items', label: 'Food Items' },
   { key: 'pages', label: 'Menu Pages' },
+  { key: 'categories', label: 'Categories' },
   { key: 'addons', label: 'Add-ons & Flavours' },
 ]
 
@@ -39,6 +43,7 @@ export default function Menu() {
   const [error, setError] = useState('')
   const [busyId, setBusyId] = useState(null)
   const [editing, setEditing] = useState(null)
+  const [modifiersFor, setModifiersFor] = useState(null)
 
   // Brands drive the brand filter + the category chips + the Add form dropdown.
   useEffect(() => {
@@ -124,7 +129,7 @@ export default function Menu() {
         <>
           <div style={{ display: 'flex', gap: 10, marginBottom: 16, flexWrap: 'wrap', alignItems: 'center' }}>
             {brands.length > 1 && (
-              <select className="form-control" style={{ width: 'auto' }} value={brand} onChange={(e) => { setBrand(e.target.value); setPage(1) }}>
+              <select className="form-control select-sm" value={brand} onChange={(e) => { setBrand(e.target.value); setPage(1) }}>
                 <option value="all">All Brands</option>
                 {brands.map((b) => <option key={b.id} value={b.brand_key}>{b.name}</option>)}
               </select>
@@ -174,15 +179,18 @@ export default function Menu() {
                       </div>
                       <div className="fb-foot">
                         <span className="fb-price">{money(m.price)}</span>
-                        {canEdit && (
-                          <div className="row-actions">
-                            <button className="icon-btn" title={m.sold_out ? 'Mark in stock' : 'Mark sold out'} disabled={busy} onClick={() => toggleStock(m)}>
-                              <i className={m.sold_out ? 'las la-toggle-off' : 'las la-toggle-on'} />
-                            </button>
-                            <button className="icon-btn" title="Edit" disabled={busy} onClick={() => setEditing(m)}><i className="las la-pen" /></button>
-                            <button className="icon-btn" title="Delete" disabled={busy} onClick={() => remove(m)}><i className="las la-trash" /></button>
-                          </div>
-                        )}
+                        <div className="row-actions">
+                          <button className="icon-btn" title="Modifiers" disabled={busy} onClick={() => setModifiersFor(m)}><i className="las la-sliders-h" /></button>
+                          {canEdit && (
+                            <>
+                              <button className="icon-btn" title={m.sold_out ? 'Mark in stock' : 'Mark sold out'} disabled={busy} onClick={() => toggleStock(m)}>
+                                <i className={m.sold_out ? 'las la-toggle-off' : 'las la-toggle-on'} />
+                              </button>
+                              <button className="icon-btn" title="Edit" disabled={busy} onClick={() => setEditing(m)}><i className="las la-pen" /></button>
+                              <button className="icon-btn" title="Delete" disabled={busy} onClick={() => remove(m)}><i className="las la-trash" /></button>
+                            </>
+                          )}
+                        </div>
                       </div>
                     </div>
                   </div>
@@ -204,38 +212,11 @@ export default function Menu() {
         </>
       )}
 
-      {tab === 'pages' && (
-        <>
-          <div className="card card-pad" style={{ marginBottom: 16, display: 'flex', alignItems: 'center', gap: 12 }}>
-            <span className="kpi-ic grape" style={{ flexShrink: 0 }}><i className="las la-book-open" /></span>
-            <div>
-              <b style={{ color: 'var(--ink)' }}>Karaz — Official Menu ({menuPages.length} pages)</b>
-              <div className="text-muted" style={{ fontSize: 12.5 }}>Published menu images · no API yet, shown from local assets</div>
-            </div>
-          </div>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(200px, 1fr))', gap: 16 }}>
-            {menuPages.map((p) => (
-              <a key={p.n} href={p.img} target="_blank" rel="noreferrer" className="card" style={{ overflow: 'hidden', textDecoration: 'none' }}>
-                <div style={{ aspectRatio: '3 / 4', background: 'var(--surface-soft)', overflow: 'hidden' }}>
-                  <img src={p.img} alt={p.title} loading="lazy" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-                </div>
-                <div style={{ padding: '10px 12px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-                  <b style={{ fontSize: 12.5, color: 'var(--ink)' }}>{p.title}</b>
-                  <span className="text-muted" style={{ fontSize: 11 }}>P{p.n}</span>
-                </div>
-              </a>
-            ))}
-          </div>
-        </>
-      )}
+      {tab === 'pages' && <MenuPagesTab brands={brands} canEdit={canEdit} />}
 
-      {tab === 'addons' && (
-        <div className="card card-pad" style={{ textAlign: 'center', padding: 40 }}>
-          <span className="kpi-ic grape" style={{ margin: '0 auto 12px' }}><i className="las la-plus-circle" /></span>
-          <b style={{ color: 'var(--ink)', display: 'block' }}>Add-ons & Flavours</b>
-          <p className="text-muted" style={{ fontSize: 13, marginTop: 6 }}>No dedicated API for add-ons yet — this will light up once the backend exposes it.</p>
-        </div>
-      )}
+      {tab === 'categories' && <CategoriesTab brands={brands} />}
+
+      {tab === 'addons' && <AddonsTab brands={brands} canEdit={canEdit} />}
 
       {editing && (
         <DishModal
@@ -244,6 +225,14 @@ export default function Menu() {
           categories={categories}
           onClose={() => setEditing(null)}
           onSaved={() => { setEditing(null); load() }}
+        />
+      )}
+
+      {modifiersFor && (
+        <ModifiersModal
+          dish={modifiersFor}
+          canEdit={canEdit}
+          onClose={() => setModifiersFor(null)}
         />
       )}
     </div>
@@ -315,7 +304,7 @@ function DishModal({ dish, brands, categories, onClose, onSaved }) {
             <input className="form-control" value={form.name} onChange={(e) => onName(e.target.value)} required />
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+          <div className="form-row form-row-2">
             <div className="form-group">
               <label>Slug</label>
               <input className="form-control" value={form.slug} onChange={(e) => set('slug', e.target.value)} required />
@@ -326,7 +315,7 @@ function DishModal({ dish, brands, categories, onClose, onSaved }) {
             </div>
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+          <div className="form-row form-row-2">
             <div className="form-group">
               <label>Brand</label>
               <select className="form-control" value={form.brand_key} onChange={(e) => set('brand_key', e.target.value)}>

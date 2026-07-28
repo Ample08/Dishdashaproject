@@ -1,5 +1,6 @@
-import React, {useMemo, useState} from 'react';
+import React, {useCallback, useEffect, useMemo, useState} from 'react';
 import {
+  ActivityIndicator,
   Pressable,
   ScrollView,
   StatusBar,
@@ -16,11 +17,18 @@ import {PrimaryButton} from '../../components/PrimaryButton';
 import {ReservationHeader} from '../../components/ReservationHeader';
 import {StepNav} from '../../components/StepNav';
 import {
-  SLOTS_BY_SEGMENT,
   TIME_SEGMENTS,
+  segmentForTime,
+  toISODate,
   type TimeSegment,
 } from '../../data/reservations';
 import type {RootStackScreenProps} from '../../navigation/types';
+import {apiErrorMessage} from '../../services/api';
+import {
+  fetchAvailability,
+  type Availability,
+  type AvailabilitySlot,
+} from '../../services/reservationService';
 import {useReservations} from '../../state/ReservationContext';
 import {useProfileGate} from '../../state/useProfileGate';
 import {colors, fontFamily, radius} from '../../theme';
@@ -54,7 +62,7 @@ const addDays = (d: Date, days: number) => {
  */
 export function WhenScreen({navigation}: RootStackScreenProps<'ReservationWhen'>) {
   const insets = useSafeAreaInsets();
-  const {patchDraft, createBooking, resetDraft} = useReservations();
+  const {draft, patchDraft, createBooking, resetDraft} = useReservations();
   const requireProfile = useProfileGate();
 
   const quickDays = useMemo(() => {
@@ -77,28 +85,108 @@ export function WhenScreen({navigation}: RootStackScreenProps<'ReservationWhen'>
   const onQuickKeys = quickDays.map(keyOf);
   const customPicked = !onQuickKeys.includes(pickedKey);
 
+  /* ------------------------------ availability ----------------------------- */
+
+  const branch = draft.branch ?? 'dubai-mall';
+  const guests = draft.guests;
+  const isoDate = toISODate(picked);
+
+  const [availability, setAvailability] = useState<Availability | null>(null);
+  const [loadingSlots, setLoadingSlots] = useState(true);
+  const [slotsError, setSlotsError] = useState<string | null>(null);
+  // Bumping this re-runs the effect below — that's the retry button.
+  const [reloadKey, setReloadKey] = useState(0);
+  const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    let alive = true;
+    setLoadingSlots(true);
+    setSlotsError(null);
+    fetchAvailability(branch, {date: isoDate, guests})
+      .then(data => {
+        if (!alive) return;
+        setAvailability(data);
+        // A slot chosen for the previous date/party size may not exist now.
+        setSlot(prev =>
+          prev && data.slots.some(s => s.time === prev && s.available)
+            ? prev
+            : null,
+        );
+      })
+      .catch(err => {
+        if (!alive) return;
+        setAvailability(null);
+        setSlotsError(apiErrorMessage(err, "Couldn't load available times"));
+      })
+      .finally(() => {
+        if (alive) setLoadingSlots(false);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [branch, isoDate, guests, reloadKey]);
+
+  /** The API's flat slot list bucketed into the day-part tabs. */
+  const slotsBySegment = useMemo(() => {
+    const buckets = {} as Record<TimeSegment, AvailabilitySlot[]>;
+    TIME_SEGMENTS.forEach(s => {
+      buckets[s] = [];
+    });
+    availability?.slots.forEach(s => buckets[segmentForTime(s.time)].push(s));
+    return buckets;
+  }, [availability]);
+
+  // Land the user on a day-part that actually has slots (a branch that opens
+  // at noon has no Morning tab content at all).
+  useEffect(() => {
+    if (!availability) return;
+    if (slotsBySegment[segment].length > 0) return;
+    const firstWithSlots = TIME_SEGMENTS.find(
+      s => slotsBySegment[s].length > 0,
+    );
+    if (firstWithSlots) setSegment(firstWithSlots);
+  }, [availability, slotsBySegment, segment]);
+
+  const branchClosed = availability !== null && !availability.is_open;
+  const visibleSlots = slotsBySegment[segment] ?? [];
+  const canContinue = slot !== null;
+
   const saveDraft = () => {
     patchDraft({
       dateLabel: shortLabel(picked),
       dateFull: fullLabel(picked),
+      date: isoDate,
       segment,
-      time: slot ?? SLOTS_BY_SEGMENT[segment][0].label,
+      time: slot,
       note,
     });
   };
 
   const onContinue = () => {
+    if (!canContinue) return;
     saveDraft();
     setConfirmOpen(true);
   };
 
+  const retrySlots = useCallback(() => setReloadKey(k => k + 1), []);
+
   const confirmBooking = () =>
-    requireProfile(() => {
+    requireProfile(async () => {
+      if (submitting) return;
       saveDraft();
-      const booking = createBooking();
-      resetDraft();
-      setConfirmOpen(false);
-      navigation.replace('ReservationSuccess', {bookingId: booking.id});
+      setSubmitting(true);
+      try {
+        const booking = await createBooking();
+        resetDraft();
+        setConfirmOpen(false);
+        navigation.replace('ReservationSuccess', {bookingId: booking.id});
+      } catch {
+        // The slot was refused server-side; createBooking toasted the reason.
+        // Keep the sheet open and refresh availability so the taken slot greys out.
+        setReloadKey(k => k + 1);
+      } finally {
+        setSubmitting(false);
+      }
     }, 'Add your name, email and date of birth to book a table.');
 
   return (
@@ -151,6 +239,7 @@ export function WhenScreen({navigation}: RootStackScreenProps<'ReservationWhen'>
         <View style={styles.segments}>
           {TIME_SEGMENTS.map(s => {
             const active = s === segment;
+            const empty = availability !== null && slotsBySegment[s].length === 0;
             return (
               <Pressable
                 key={s}
@@ -159,7 +248,12 @@ export function WhenScreen({navigation}: RootStackScreenProps<'ReservationWhen'>
                   setSlot(null);
                 }}
                 style={styles.segment}>
-                <Text style={[styles.segmentText, active && styles.segmentActive]}>
+                <Text
+                  style={[
+                    styles.segmentText,
+                    active && styles.segmentActive,
+                    empty && styles.segmentEmpty,
+                  ]}>
                   {s}
                 </Text>
                 {active && <View style={styles.segmentBar} />}
@@ -167,22 +261,84 @@ export function WhenScreen({navigation}: RootStackScreenProps<'ReservationWhen'>
             );
           })}
         </View>
-        <View style={styles.slots}>
-          {SLOTS_BY_SEGMENT[segment].map(s => {
-            const active = s.label === slot;
-            return (
-              <Pressable
-                key={s.label}
-                style={[styles.slotChip, active && styles.slotActive]}
-                onPress={() => setSlot(s.label)}>
-                <Text style={[styles.slotText, active && styles.dateOnDark]}>
-                  {s.label}
-                </Text>
-                {s.popular && <View style={styles.slotDot} />}
-              </Pressable>
-            );
-          })}
-        </View>
+
+        {loadingSlots ? (
+          <View style={styles.slotsState}>
+            <ActivityIndicator color={colors.brand.navy} />
+            <Text style={styles.slotsStateText}>Checking live availability…</Text>
+          </View>
+        ) : slotsError ? (
+          <View style={styles.slotsState}>
+            <Icon name="cloud-offline-outline" size={22} color={colors.status.error} />
+            <Text style={styles.slotsStateText}>{slotsError}</Text>
+            <Pressable
+              style={styles.retryBtn}
+              onPress={retrySlots}
+              accessibilityRole="button">
+              <Text style={styles.retryText}>Try again</Text>
+            </Pressable>
+          </View>
+        ) : branchClosed ? (
+          <View style={styles.slotsState}>
+            <Icon name="moon-outline" size={22} color={colors.brand.navy} />
+            <Text style={styles.slotsStateText}>
+              {availability?.branch_name ?? 'This branch'} isn't taking bookings
+              on {shortLabel(picked)}. Try another date.
+            </Text>
+          </View>
+        ) : visibleSlots.length === 0 ? (
+          <View style={styles.slotsState}>
+            <Text style={styles.slotsStateText}>
+              No {segment.toLowerCase()} seatings on this date.
+            </Text>
+          </View>
+        ) : (
+          <View style={styles.slots}>
+            {visibleSlots.map(s => {
+              const active = s.time === slot;
+              return (
+                <Pressable
+                  key={s.time}
+                  style={[
+                    styles.slotChip,
+                    active && styles.slotActive,
+                    !s.available && styles.slotDisabled,
+                  ]}
+                  disabled={!s.available}
+                  onPress={() => setSlot(s.time)}
+                  accessibilityRole="button"
+                  accessibilityState={{selected: active, disabled: !s.available}}
+                  accessibilityLabel={
+                    s.available
+                      ? `${s.label}, available`
+                      : `${s.label}, ${s.reason ?? 'unavailable'}`
+                  }>
+                  <Text
+                    style={[
+                      styles.slotText,
+                      active && styles.dateOnDark,
+                      !s.available && styles.slotTextDisabled,
+                    ]}>
+                    {s.time}
+                  </Text>
+                  {!s.available && s.reason ? (
+                    <Text style={styles.slotReason} numberOfLines={1}>
+                      {s.reason}
+                    </Text>
+                  ) : null}
+                </Pressable>
+              );
+            })}
+          </View>
+        )}
+
+        {availability && !branchClosed && !loadingSlots ? (
+          <Text style={styles.slotsHint}>
+            Showing tables for {availability.guests}{' '}
+            {availability.guests === 1 ? 'guest' : 'guests'} · open{' '}
+            {availability.opening_time}–{availability.closing_time}
+          </Text>
+        ) : null}
 
         {/* Note */}
         <Text style={[styles.section, {marginTop: 24}]}>ANYTHING ELSE?</Text>
@@ -200,8 +356,9 @@ export function WhenScreen({navigation}: RootStackScreenProps<'ReservationWhen'>
       <View style={[styles.footer, {paddingBottom: insets.bottom + 8}]}>
         <View style={styles.ctaWrap}>
           <PrimaryButton
-            label="Continue to Confirm"
+            label={slot ? 'Continue to Confirm' : 'Pick a time'}
             onPress={onContinue}
+            disabled={!canContinue}
             style={styles.cta}
           />
         </View>
@@ -312,6 +469,8 @@ const styles = StyleSheet.create({
     color: colors.text.secondary,
   },
   segmentActive: {color: colors.brand.navy},
+  /** Day-part the branch has no seatings in on the selected date. */
+  segmentEmpty: {opacity: 0.35},
   segmentBar: {
     height: 2,
     width: 18,
@@ -322,27 +481,71 @@ const styles = StyleSheet.create({
   slotChip: {
     minWidth: 64,
     paddingHorizontal: 14,
-    height: 42,
+    paddingVertical: 6,
+    minHeight: 42,
     borderRadius: radius.card,
     backgroundColor: colors.brand.white,
     borderWidth: 1,
     borderColor: 'rgba(28,35,48,0.12)',
-    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 5,
+    gap: 2,
   },
   slotActive: {backgroundColor: colors.brand.navy, borderColor: colors.brand.navy},
+  /** Kept visible (greyed) rather than hidden, so the user sees it exists. */
+  slotDisabled: {
+    backgroundColor: '#efece8',
+    borderColor: 'rgba(28,35,48,0.08)',
+  },
   slotText: {
     fontFamily: fontFamily.bodyBold,
     fontSize: 14,
     color: colors.brand.navy,
   },
-  slotDot: {
-    width: 5,
-    height: 5,
-    borderRadius: 2.5,
-    backgroundColor: colors.status.error,
+  slotTextDisabled: {
+    color: 'rgba(28,35,48,0.38)',
+    textDecorationLine: 'line-through',
+  },
+  slotReason: {
+    fontFamily: fontFamily.bodyMedium,
+    fontSize: 9,
+    color: 'rgba(28,35,48,0.45)',
+  },
+
+  slotsState: {
+    minHeight: 88,
+    borderRadius: radius.card,
+    backgroundColor: colors.brand.white,
+    borderWidth: 1,
+    borderColor: 'rgba(28,35,48,0.12)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingHorizontal: 18,
+    paddingVertical: 16,
+  },
+  slotsStateText: {
+    fontFamily: fontFamily.bodyMedium,
+    fontSize: 13,
+    color: colors.text.secondary,
+    textAlign: 'center',
+  },
+  retryBtn: {
+    paddingHorizontal: 18,
+    paddingVertical: 8,
+    borderRadius: 999,
+    backgroundColor: colors.brand.pistachio,
+  },
+  retryText: {
+    fontFamily: fontFamily.bodyBold,
+    fontSize: 12,
+    color: colors.text.onButton,
+  },
+  slotsHint: {
+    marginTop: 10,
+    fontFamily: fontFamily.bodyRegular,
+    fontSize: 11,
+    color: colors.text.tertiary,
   },
 
   note: {

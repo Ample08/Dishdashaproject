@@ -45,7 +45,7 @@ export default function Staff() {
   useEffect(() => {
     if (!canEdit) return
     menuApi.listBrands().then((r) => setBrands(r.data || [])).catch(() => setBrands([]))
-    branchesApi.listBranches().then((r) => setBranches(r.data || [])).catch(() => setBranches([]))
+    branchesApi.listAllBranches().then((r) => setBranches(r.data || [])).catch(() => setBranches([]))
   }, [canEdit])
 
   const load = useCallback(async () => {
@@ -262,7 +262,7 @@ function StaffModal({ staff, brands, branches, onClose, onSaved }) {
         <div className="modal-body" style={{ display: 'grid', gap: 14 }}>
           {err && <div className="alert alert-danger"><i className="las la-exclamation-circle" /> {err}</div>}
 
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+          <div className="form-row form-row-2">
             <div className="form-group">
               <label>Name</label>
               <input className="form-control" value={form.name} onChange={(e) => set('name', e.target.value)} required />
@@ -283,7 +283,7 @@ function StaffModal({ staff, brands, branches, onClose, onSaved }) {
             <input type="password" className="form-control" value={form.password} onChange={(e) => set('password', e.target.value)} placeholder={isNew ? 'Set a password' : '••••••'} />
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 12 }}>
+          <div className="form-row form-row-3">
             <div className="form-group">
               <label>Role</label>
               <select className="form-control" value={form.role} onChange={(e) => set('role', e.target.value)}>

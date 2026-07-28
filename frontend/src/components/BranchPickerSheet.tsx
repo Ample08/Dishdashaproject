@@ -1,42 +1,67 @@
-import React from 'react';
-import {Image, Pressable, StyleSheet, Text, View} from 'react-native';
+import React, {useCallback, useEffect, useState} from 'react';
+import {
+  ActivityIndicator,
+  Image,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 import Icon from 'react-native-vector-icons/Ionicons';
 import {dashboardImages} from '../assets/dashboardImages';
+import {BRANCHES, type Branch} from '../data/reservations';
+import {hydrateBranches} from '../services/reservationService';
 import {colors, fontFamily} from '../theme';
 
-type Branch = {
-  brand: 'Karaz' | 'Jade';
-  name: string;
-  address: string;
+/**
+ * Location / branch picker (Figma 1781:5). This is the single implementation —
+ * the Home dashboard renders it too, replacing what used to be three separate
+ * hardcoded copies of the branch list.
+ *
+ * Branches come from GET /api/app/branches via `hydrateBranches()`, which
+ * refreshes the bundled catalogue in place (keeping the local photos) — see
+ * services/reservationService. The bundled copy doubles as the offline
+ * fallback, so a failed refresh still renders a usable list.
+ */
+
+export type BranchListState = {
+  branches: Branch[];
+  loading: boolean;
+  /** True when the API refresh failed — the bundled catalogue is showing. */
+  stale: boolean;
+  reload: () => void;
 };
 
-const KARAZ_BRANCHES: Branch[] = [
-  {
-    brand: 'Karaz',
-    name: 'Dubai Mall',
-    address:
-      'The Waterfall, Lower Ground Level, Unit LG-117, Dubai Mall, Downtown Dubai · 1.2 km',
-  },
-  {
-    brand: 'Karaz',
-    name: 'Dubai Creek',
-    address: 'Al Kheeran First, Dubai Creek Harbour, Dubai · 8.4 km',
-  },
-  {
-    brand: 'Karaz',
-    name: 'Abu Dhabi',
-    address:
-      'The Fountains, Ground Level, Grand Prix Parking, Yas Mall, Yas Island, Abu Dhabi · 128 km',
-  },
-];
+/** Load the real branch catalogue, with a refresh/retry affordance. */
+export function useBranchList(): BranchListState {
+  const [branches, setBranches] = useState<Branch[]>(() => [...BRANCHES]);
+  const [loading, setLoading] = useState(true);
+  const [stale, setStale] = useState(false);
+  const [nonce, setNonce] = useState(0);
 
-const JADE_BRANCHES: Branch[] = [
-  {
-    brand: 'Jade',
-    name: 'Khalifa City',
-    address: '380 Al Mireef St, Khalifa City, SE45, Abu Dhabi · 128 km',
-  },
-];
+  useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    hydrateBranches()
+      .then(ok => {
+        if (cancelled) return;
+        setStale(!ok);
+        // hydrateBranches patches BRANCHES in place — snapshot it so React
+        // re-renders with the refreshed names/areas.
+        setBranches([...BRANCHES]);
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [nonce]);
+
+  const reload = useCallback(() => setNonce(n => n + 1), []);
+
+  return {branches, loading, stale, reload};
+}
 
 export function BranchPickerSheet({
   selected,
@@ -47,6 +72,8 @@ export function BranchPickerSheet({
   onSelect: (branch: string) => void;
   onClose: () => void;
 }) {
+  const {branches, loading, stale, reload} = useBranchList();
+
   return (
     <View>
       <View style={styles.header}>
@@ -68,18 +95,38 @@ export function BranchPickerSheet({
         <Text style={styles.detectedText}>Detected: Al Nahda St, Dubai</Text>
       </View>
 
-      <BranchGroup
-        title="KARAZ BRANCHES"
-        branches={KARAZ_BRANCHES}
-        selected={selected}
-        onSelect={onSelect}
-      />
-      <BranchGroup
-        title="JADE BRANCHES"
-        branches={JADE_BRANCHES}
-        selected={selected}
-        onSelect={onSelect}
-      />
+      {loading && branches.length === 0 ? (
+        <View style={styles.stateBox}>
+          <ActivityIndicator color={colors.brand.navy} />
+        </View>
+      ) : branches.length === 0 ? (
+        <View style={styles.stateBox}>
+          <Text style={styles.stateText}>No branches are available right now.</Text>
+          <Pressable style={styles.retry} onPress={reload} accessibilityRole="button">
+            <Text style={styles.retryText}>Try again</Text>
+          </Pressable>
+        </View>
+      ) : (
+        <>
+          {stale ? (
+            <Pressable
+              style={styles.staleRow}
+              onPress={reload}
+              accessibilityRole="button">
+              <Icon name="refresh-outline" size={13} color={colors.text.secondary} />
+              <Text style={styles.staleText}>
+                Couldn't refresh branches — tap to retry
+              </Text>
+            </Pressable>
+          ) : null}
+          <BranchGroup
+            title="OUR BRANCHES"
+            branches={branches}
+            selected={selected}
+            onSelect={onSelect}
+          />
+        </>
+      )}
     </View>
   );
 }
@@ -100,21 +147,23 @@ function BranchGroup({
       <Text style={styles.sectionLabel}>{title}</Text>
       {branches.map(b => {
         const isSelected = b.name === selected;
-        const logo =
-          b.brand === 'Karaz' ? dashboardImages.karazLogo : dashboardImages.jadeLogo;
 
         return (
           <Pressable
-            key={`${b.brand}-${b.name}`}
+            key={b.key}
             style={styles.row}
             onPress={() => onSelect(b.name)}
             accessibilityRole="button">
-            <View style={[styles.monogram, b.brand === 'Jade' && styles.jadeMonogram]}>
-              <Image source={logo} style={styles.monogramLogo} resizeMode="contain" />
+            <View style={styles.monogram}>
+              <Image
+                source={dashboardImages.karazLogo}
+                style={styles.monogramLogo}
+                resizeMode="contain"
+              />
             </View>
             <View style={styles.rowText}>
               <Text style={styles.rowName}>{b.name}</Text>
-              <Text style={styles.rowAddress}>{b.address}</Text>
+              <Text style={styles.rowAddress}>{b.address ?? b.area}</Text>
             </View>
             {isSelected ? (
               <View style={styles.check}>
@@ -186,6 +235,36 @@ const styles = StyleSheet.create({
     fontSize: 11,
     color: colors.text.secondary,
   },
+  stateBox: {alignItems: 'center', gap: 12, paddingVertical: 32},
+  stateText: {
+    fontFamily: fontFamily.bodyRegular,
+    fontSize: 13,
+    color: colors.text.secondary,
+    textAlign: 'center',
+  },
+  retry: {
+    borderWidth: 1.5,
+    borderColor: colors.brand.navy,
+    borderRadius: 999,
+    paddingHorizontal: 20,
+    paddingVertical: 10,
+  },
+  retryText: {
+    fontFamily: fontFamily.bodyBold,
+    fontSize: 13,
+    color: colors.brand.navy,
+  },
+  staleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingBottom: 10,
+  },
+  staleText: {
+    fontFamily: fontFamily.bodyRegular,
+    fontSize: 11,
+    color: colors.text.secondary,
+  },
   group: {paddingBottom: 10},
   sectionLabel: {
     fontFamily: fontFamily.bodyBold,
@@ -210,9 +289,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     overflow: 'hidden',
-  },
-  jadeMonogram: {
-    backgroundColor: colors.brand.navy,
   },
   monogramLogo: {width: 30, height: 30},
   rowText: {flex: 1, gap: 2},

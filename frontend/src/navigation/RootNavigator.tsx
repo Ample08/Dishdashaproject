@@ -19,6 +19,8 @@ import {PaymentScreen} from '../screens/main/PaymentScreen';
 import {OrderSuccessScreen} from '../screens/main/OrderSuccessScreen';
 import {OrderStatusScreen} from '../screens/main/OrderStatusScreen';
 import {MyOrdersScreen} from '../screens/main/MyOrdersScreen';
+import {SavedAddressesScreen} from '../screens/main/SavedAddressesScreen';
+import {EditProfileScreen} from '../screens/main/EditProfileScreen';
 import {NewReservationScreen} from '../screens/reservation/NewReservationScreen';
 import {PlaceScreen} from '../screens/reservation/PlaceScreen';
 import {WhenTableScreen} from '../screens/reservation/WhenTableScreen';
@@ -72,6 +74,7 @@ export function RootNavigator() {
       />
       <Stack.Screen name="ProfileSetup" component={ProfileSetupScreen} />
       <Stack.Screen name="Location" component={LocationScreen} />
+      <Stack.Screen name="SavedAddresses" component={SavedAddressesScreen} />
       <Stack.Screen name="Notifications" component={NotificationsScreen} />
       <Stack.Screen
         name="WelcomeCelebration"
@@ -106,6 +109,7 @@ export function RootNavigator() {
       />
       <Stack.Screen name="OrderStatus" component={OrderStatusScreen} />
       <Stack.Screen name="MyOrders" component={MyOrdersScreen} />
+      <Stack.Screen name="EditProfile" component={EditProfileScreen} />
 
       {/* Reservation flow (pushed over the tabs) */}
       <Stack.Screen name="NewReservation" component={NewReservationScreen} />

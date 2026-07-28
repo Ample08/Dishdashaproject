@@ -188,14 +188,15 @@ function DishCard({
             <Text style={styles.soldOutText}>SOLD OUT</Text>
           </>
         ) : (
-          <Pressable
-            style={styles.addBtn}
-            onPress={onAdd}
-            hitSlop={8}
-            accessibilityRole="button"
-            accessibilityLabel={`Add ${item.name} to cart`}>
-            <Text style={styles.addPlus}>+</Text>
-          </Pressable>
+          null
+          // <Pressable
+          //   style={styles.addBtn}
+          //   onPress={onAdd}
+          //   hitSlop={8}
+          //   accessibilityRole="button"
+          //   accessibilityLabel={`Add ${item.name} to cart`}>
+          //   <Text style={styles.addPlus}>+</Text>
+          // </Pressable>
         )}
       </View>
 

@@ -12,13 +12,19 @@ import type {TierKey} from '../data/loyalty';
  * the inner panel, 4 tier chips (Taste active → Gourmet), "See your ways to
  * earn", and the earn-rate ticker. Points/tier are live from LoyaltyContext.
  */
-type TierChip = {top: string; name: string; key: TierKey};
+type TierChip = {key: TierKey; name: string; min: number};
 
-const TIER_CHIPS: TierChip[] = [
-  {top: 'Now', name: 'Taste', key: 'taste'},
-  {top: '+1000', name: 'Savor', key: 'savor'},
-  {top: '+2500', name: 'Feast', key: 'feast'},
-  {top: '+5000', name: 'Gourmet', key: 'gourmet'},
+/**
+ * Fallback ladder shown before the API tiers land (or offline). Once
+ * `useLoyalty().tiers` is populated we render THOSE instead, so the chip that
+ * matches the member's current tier highlights correctly (the old hard-coded
+ * keys never matched the server's tier_key, so nothing lit up).
+ */
+const FALLBACK_CHIPS: TierChip[] = [
+  {key: 'taste', name: 'Taste', min: 0},
+  {key: 'savor', name: 'Savor', min: 1000},
+  {key: 'feast', name: 'Feast', min: 2500},
+  {key: 'gourmet', name: 'Gourmet', min: 5000},
 ];
 
 const TICKER_MSGS = [
@@ -84,7 +90,16 @@ export function HeroRewardsCard({
   onBenefitsPress?: () => void;
 }) {
   const [tick, setTick] = useState(0);
-  const {points, tier, next} = useLoyalty();
+  const {points, tier, next, tiers} = useLoyalty();
+
+  // Prefer the live admin-managed ladder; fall back to the bundled names.
+  const chips: TierChip[] = tiers.length
+    ? tiers.map(t => ({
+        key: t.tier_key,
+        name: t.name,
+        min: t.min_points,
+      }))
+    : FALLBACK_CHIPS;
 
   useEffect(() => {
     const id = setInterval(() => setTick(t => t + 1), 3000);
@@ -122,19 +137,25 @@ export function HeroRewardsCard({
 
         <View style={styles.panelBody}>
           <View style={styles.tierRow}>
-            {TIER_CHIPS.map(chip => {
+            {chips.map((chip, i) => {
               const active = chip.key === tier.key;
-              const filled = chip.key === 'gourmet';
+              const filled = i === chips.length - 1;
+              // Current tier → "Now"; already-reached → check; ahead → +threshold.
+              const top = active
+                ? 'Now'
+                : points >= chip.min
+                ? '✓'
+                : `+${chip.min.toLocaleString()}`;
               return (
                 <View
-                  key={chip.name}
+                  key={chip.key}
                   style={[
                     styles.tier,
                     filled && styles.tierFilled,
                     active && styles.tierActive,
                   ]}>
                   <Text style={[styles.tierTop, filled && styles.tierTextLight]}>
-                    {active ? 'Now' : chip.top}
+                    {top}
                   </Text>
                   <Coin size={26} />
                   <Text

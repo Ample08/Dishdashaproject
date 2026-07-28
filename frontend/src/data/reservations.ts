@@ -1,5 +1,7 @@
 /**
- * Reservation data model — branches, seating, time slots and seed bookings.
+ * Reservation data model — branches, seating and booking types.
+ * Time slots are NOT defined here: they come live from
+ * GET /api/app/branches/{key}/availability (see services/reservationService).
  * Source: Figma "Flavours" Reservation section (Section · Reservation 4732:24).
  * Restaurants reuse the order-side BrandKey (Karaz / Jade); branches are the
  * three reservable locations shown on the Place screen (41 · Place).
@@ -24,9 +26,24 @@ export type Branch = {
   photo: ReturnType<typeof require>;
   /** Full swipeable gallery for the expanded card (auto + manual). */
   photos: ReturnType<typeof require>[];
+
+  // --- Hydrated from GET /api/app/branches (absent until hydrateBranches runs).
+  /** Street address, e.g. 'Fashion Ave, Dubai Mall'. */
+  address?: string;
+  /** Reservations line, used by Booking Detail's Call action. */
+  phone?: string;
+  openingTime?: string; // '11:00'
+  closingTime?: string; // '23:00'
+  totalTables?: number;
+  /** False when the branch is temporarily not taking reservations. */
+  isOpen?: boolean;
 };
 
-/** The three reservable branches (41 · Place card stack). */
+/**
+ * Offline fallback for the branch catalog — the bundled copy ships with the
+ * local photos, and {@link hydrateBranches} overwrites the text fields (plus
+ * address/phone/hours) from GET /api/app/branches on launch.
+ */
 export const BRANCHES: Branch[] = [
   {
     key: 'dubai-mall',
@@ -100,7 +117,12 @@ export const branchByKey = (key: BranchKey): Branch =>
 export type SeatingArea = 'indoor' | 'terrace';
 export type ShishaPref = 'shisha' | 'non';
 
-/** Day-part segments for the time picker (43 · When). */
+/**
+ * Day-part segment names for the time picker (43 · When).
+ * These are only tab labels — the actual slots come from
+ * GET /api/app/branches/{key}/availability and are bucketed into these
+ * segments by {@link segmentForTime}.
+ */
 export const TIME_SEGMENTS = [
   'Morning',
   'Lunch',
@@ -110,23 +132,25 @@ export const TIME_SEGMENTS = [
 ] as const;
 export type TimeSegment = (typeof TIME_SEGMENTS)[number];
 
-/** Slot chips per day-part. `popular` shows the small red dot. */
-export type TimeSlot = {label: string; popular?: boolean};
+/** Bucket a 24-hour slot start ('19:30') into its day-part segment. */
+export function segmentForTime(time: string): TimeSegment {
+  const hour = Number(time.split(':')[0]);
+  if (hour < 12) return 'Morning';
+  if (hour < 15) return 'Lunch';
+  if (hour < 18) return 'Afternoon';
+  if (hour < 21) return 'Dinner';
+  return 'Late';
+}
 
-export const SLOTS_BY_SEGMENT: Record<TimeSegment, TimeSlot[]> = {
-  Morning: [{label: '09:00'}, {label: '09:30'}, {label: '10:00'}, {label: '10:30'}],
-  Lunch: [{label: '12:00'}, {label: '12:30'}, {label: '13:00'}, {label: '13:30'}],
-  Afternoon: [{label: '15:00'}, {label: '15:30'}, {label: '16:00'}],
-  Dinner: [
-    {label: '18:00'},
-    {label: '18:30'},
-    {label: '19:00'},
-    {label: '19:30', popular: true},
-    {label: '20:00'},
-    {label: '20:30'},
-  ],
-  Late: [{label: '21:30'}, {label: '22:00'}, {label: '22:30'}],
-};
+// Slot times are no longer defined here — every screen and sheet now reads them
+// from GET /api/app/branches/{key}/availability via reservationService.
+
+/** Local (not UTC) 'YYYY-MM-DD' — the only date format the API accepts. */
+export function toISODate(d: Date): string {
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${d.getFullYear()}-${m}-${day}`;
+}
 
 /** Guest count bounds for the TableViz stepper (round table 2–6, banquet 7–8). */
 export const MIN_GUESTS = 2;
@@ -142,103 +166,18 @@ export type Booking = {
   dateLabel: string; // 'Fri, Jun 12'
   dateFull: string; // 'Friday, Jun 12 · 2026'
   timeLabel: string; // '7:00 PM'
+  /** Machine-readable counterparts — what the capacity check actually uses. */
+  date?: string; // '2026-06-12'
+  time?: string; // '19:00'
   guests: number;
   seatingLabel: string; // 'Indoor · Non-Shisha Lounge'
   note?: string;
   status: BookingStatus;
+  // Populated once the booking is cancelled.
+  cancellationReason?: string;
+  cancellationNotes?: string;
+  cancelledAt?: string; // ISO timestamp
 };
-
-/**
- * Seed bookings so the list tab counts match the Figma mock
- * (Upcoming 1 · Completed 4 · Cancelled 2).
- */
-export const SEED_BOOKINGS: Booking[] = [
-  {
-    id: 'BR-DJM-4082',
-    restaurant: 'Karaz',
-    branch: 'dubai-mall',
-    branchName: 'Dubai Mall',
-    dateLabel: 'Fri, Jun 12',
-    dateFull: 'Friday, Jun 12 · 2026',
-    timeLabel: '7:00 PM',
-    guests: 2,
-    seatingLabel: 'Indoor · Non-Shisha Lounge',
-    note: 'A birthday surprise — discreet candle, no song',
-    status: 'awaiting',
-  },
-  {
-    id: 'BR-DJM-3914',
-    restaurant: 'Karaz',
-    branch: 'dubai-mall',
-    branchName: 'Dubai Mall',
-    dateLabel: 'Sat, May 24',
-    dateFull: 'Saturday, May 24 · 2026',
-    timeLabel: '8:30 PM',
-    guests: 4,
-    seatingLabel: 'Terrace · Shisha Lounge',
-    status: 'completed',
-  },
-  {
-    id: 'BR-CRK-3722',
-    restaurant: 'Karaz',
-    branch: 'creek',
-    branchName: 'The Creek',
-    dateLabel: 'Fri, May 9',
-    dateFull: 'Friday, May 9 · 2026',
-    timeLabel: '7:30 PM',
-    guests: 6,
-    seatingLabel: 'Terrace · Non-Shisha Lounge',
-    status: 'completed',
-  },
-  {
-    id: 'BR-YAS-3540',
-    restaurant: 'Jade',
-    branch: 'yas-island',
-    branchName: 'Yas Island',
-    dateLabel: 'Sun, Apr 27',
-    dateFull: 'Sunday, Apr 27 · 2026',
-    timeLabel: '9:00 PM',
-    guests: 2,
-    seatingLabel: 'Indoor · Non-Shisha Lounge',
-    status: 'completed',
-  },
-  {
-    id: 'BR-DJM-3301',
-    restaurant: 'Karaz',
-    branch: 'dubai-mall',
-    branchName: 'Dubai Mall',
-    dateLabel: 'Thu, Apr 10',
-    dateFull: 'Thursday, Apr 10 · 2026',
-    timeLabel: '7:00 PM',
-    guests: 3,
-    seatingLabel: 'Indoor · Shisha Lounge',
-    status: 'completed',
-  },
-  {
-    id: 'BR-CRK-3120',
-    restaurant: 'Karaz',
-    branch: 'creek',
-    branchName: 'The Creek',
-    dateLabel: 'Wed, Apr 2',
-    dateFull: 'Wednesday, Apr 2 · 2026',
-    timeLabel: '8:00 PM',
-    guests: 5,
-    seatingLabel: 'Terrace · Shisha Lounge',
-    status: 'cancelled',
-  },
-  {
-    id: 'BR-YAS-2904',
-    restaurant: 'Jade',
-    branch: 'yas-island',
-    branchName: 'Yas Island',
-    dateLabel: 'Sat, Mar 22',
-    dateFull: 'Saturday, Mar 22 · 2026',
-    timeLabel: '9:30 PM',
-    guests: 2,
-    seatingLabel: 'Indoor · Non-Shisha Lounge',
-    status: 'cancelled',
-  },
-];
 
 /** Which list tab a booking belongs to. */
 export type BookingTab = 'Upcoming' | 'Completed' | 'Cancelled';

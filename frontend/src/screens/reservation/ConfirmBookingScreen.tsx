@@ -1,4 +1,4 @@
-import React from 'react';
+import React, {useState} from 'react';
 import {
   Pressable,
   ScrollView,
@@ -28,11 +28,22 @@ export function ConfirmBookingScreen({
   const {createBooking, resetDraft} = useReservations();
   const requireProfile = useProfileGate();
 
+  const [submitting, setSubmitting] = useState(false);
+
   const confirm = () =>
-    requireProfile(() => {
-      const booking = createBooking();
-      resetDraft();
-      navigation.replace('ReservationSuccess', {bookingId: booking.id});
+    requireProfile(async () => {
+      if (submitting) return;
+      setSubmitting(true);
+      try {
+        const booking = await createBooking();
+        resetDraft();
+        navigation.replace('ReservationSuccess', {bookingId: booking.id});
+      } catch {
+        // createBooking already toasted the server's reason (e.g. "Fully
+        // booked"). Stay on this screen so the user can pick another slot.
+      } finally {
+        setSubmitting(false);
+      }
     }, 'Add your name, email and date of birth to book a table.');
 
   return (
@@ -47,7 +58,12 @@ export function ConfirmBookingScreen({
       </ScrollView>
 
       <View style={[styles.footer, {paddingBottom: insets.bottom + 12}]}>
-        <PrimaryButton label="Confirm Booking" onPress={confirm} style={styles.cta} />
+        <PrimaryButton
+          label="Confirm Booking"
+          onPress={confirm}
+          loading={submitting}
+          style={styles.cta}
+        />
       </View>
     </View>
   );
