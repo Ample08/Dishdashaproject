@@ -9,9 +9,6 @@ import * as staffApi from '../api/staff.js'
 // spec's "new"). Order defines the board columns / pipeline progression.
 const cateringStages = [
   { key: 'awaiting', label: 'Awaiting', badge: 'badge-info', icon: 'las la-inbox' },
-  { key: 'contacted', label: 'Contacted', badge: 'badge-grape', icon: 'las la-phone' },
-  { key: 'quoted', label: 'Quoted', badge: 'badge-warning', icon: 'las la-file-invoice-dollar' },
-  { key: 'confirmed', label: 'Confirmed', badge: 'badge-pistachio', icon: 'las la-handshake' },
   { key: 'completed', label: 'Completed', badge: 'badge-success', icon: 'las la-check-circle' },
   { key: 'cancelled', label: 'Cancelled', badge: 'badge-danger', icon: 'las la-times-circle' },
 ]

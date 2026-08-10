@@ -35,7 +35,7 @@ export function PhoneField({
   onChangeText,
   dialCode = '+971',
   flag = '🇦🇪',
-  placeholder = '50 123 4567',
+  placeholder = '00 000 0000',
   error,
   editable = true,
   onPressPrefix,

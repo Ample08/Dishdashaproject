@@ -73,6 +73,30 @@ export type CreateBookingInput = {
   note?: string;
 };
 
+const KNOWN_STATUSES: Booking['status'][] = [
+  'awaiting',
+  'confirmed',
+  'completed',
+  'cancelled',
+];
+
+/**
+ * Normalise the server status to one the UI knows. An unexpected/extra status
+ * (e.g. a new admin state) must NOT reach the screens as-is — the Booking
+ * Detail banner map has no fallback and would crash on an unknown key.
+ */
+function normalizeStatus(raw: string | null | undefined): Booking['status'] {
+  const v = (raw ?? '').toString().toLowerCase().trim();
+  if ((KNOWN_STATUSES as string[]).includes(v)) {
+    return v as Booking['status'];
+  }
+  // Map a few likely server variants; anything else → 'awaiting'.
+  if (v === 'pending' || v === 'requested') return 'awaiting';
+  if (v === 'done' || v === 'seated' || v === 'visited') return 'completed';
+  if (v === 'canceled' || v === 'rejected' || v === 'declined') return 'cancelled';
+  return 'awaiting';
+}
+
 function mapBooking(a: ApiBooking): Booking {
   return {
     id: a.booking_ref,
@@ -87,7 +111,7 @@ function mapBooking(a: ApiBooking): Booking {
     guests: a.guests,
     seatingLabel: a.seating_label,
     note: a.note ?? undefined,
-    status: a.status,
+    status: normalizeStatus(a.status),
     cancellationReason: a.cancellation_reason ?? undefined,
     cancellationNotes: a.cancellation_notes ?? undefined,
     cancelledAt: a.cancelled_at ?? undefined,

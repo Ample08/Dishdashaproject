@@ -52,6 +52,15 @@ export type RootStackParamList = {
    */
   EditProfile: {reason?: string} | undefined;
 
+  // Profile section (P1 hub is the Profile tab; P2 = EditProfile above)
+  PaymentMethods: undefined; // P3
+  NotificationSettings: undefined; // P4 / P4b
+  HelpSupport: undefined; // P5
+  AboutLegal: undefined; // P6
+  LoyaltyHistory: undefined; // P7
+  ReferFriend: undefined; // P8
+  AccountDeleted: {name?: string} | undefined; // P11 · Sad to See You Go
+
   // Reservation flow (40a → 45) + booking management (46)
   NewReservation: undefined;
   ReservationPlace: undefined;

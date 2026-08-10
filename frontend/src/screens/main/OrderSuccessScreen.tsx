@@ -1,4 +1,4 @@
-import React, {useEffect, useRef, useState} from 'react';
+import React, {useCallback, useEffect, useRef, useState} from 'react';
 import {
  Animated,
   Easing,
@@ -17,9 +17,12 @@ import {Confetti} from '../../components/Confetti';
 import {Shimmer} from '../../components/Shimmer';
 import {Dirham} from '../../components/Dirham';
 import {useCart} from '../../state/CartContext';
+import {STATUS_META, useOrders} from '../../state/OrderContext';
 import type {RootStackScreenProps} from '../../navigation/types';
 import {colors, fontFamily, radius} from '../../theme';
 import { Coin } from '../../components';
+import { useAuth } from '../../state/AuthContext';
+import {useFocusEffect} from '@react-navigation/native';
 
 /**
  * 26 · Order Success / Enter (Figma 2087:2484)
@@ -34,9 +37,22 @@ export function OrderSuccessScreen({
 }: RootStackScreenProps<'OrderSuccess'>) {
   const insets = useSafeAreaInsets();
   const {count, subtotal, clear} = useCart();
+  const {active} = useOrders();
 
-  // Snapshot the cart at first render so the summary survives clear().
+  // Snapshot the order + cart at first render so the receipt survives clear()
+  // and the poll advancing the order status. Everything here is the real order
+  // just placed (via startOrder on the Payment screen) — no placeholders.
   const [summary] = useState(() => ({count, subtotal}));
+  const [order] = useState(() => active);
+
+  const brandName = order?.brand ?? '';
+  const branchName = order?.branch ?? '';
+  const pickupLocation = [brandName, branchName].filter(Boolean).join(' · ');
+  const kitchenLine = brandName
+    ? `${brandName} kitchen is on it, we'll notify the moment your meal is ready to grab.`
+    : "The kitchen is on it, we'll notify the moment your meal is ready to grab.";
+  // ETA copy tracks the live fulfilment stage (STATUS_META), not a fixed string.
+  const readyEta = order ? STATUS_META[order.status].mid.replace(/^Ready\s*/i, '') : '';
 
   // Empty the cart exactly once after the snapshot is taken.
   const clearedRef = useRef(false);
@@ -49,8 +65,13 @@ export function OrderSuccessScreen({
   }, [clear]);
 const confettiY = useRef(new Animated.Value(-220)).current;
 const confettiOpacity = useRef(new Animated.Value(1)).current;
+ const {user, refreshProfile} = useAuth();
 const [showConfetti, setShowConfetti] = useState(true);
-
+ useFocusEffect(
+      useCallback(() => {
+        refreshProfile();
+      }, [refreshProfile]),
+    );
 useEffect(() => {
   Animated.sequence([
 Animated.parallel([
@@ -73,6 +94,7 @@ Animated.parallel([
   });
 }, [confettiY, confettiOpacity]);
   const itemLabel = `${summary.count} ${summary.count === 1 ? 'item' : 'items'}`;
+ const firstName = user?.name?.trim().split(/\s+/)[0] || 'there';
 
   return (
     <View style={styles.root}>
@@ -97,13 +119,10 @@ Animated.parallel([
 
           {/* Headline */}
           <Text style={styles.title}>
-            Layla, your craving {'\n'} is in good hands.
+            {firstName} , your craving {'\n'} is in good hands.
           </Text>
 
-          <Text style={styles.subtitle}>
-            Karaz kitchen is on it, we'll notify the moment your meal is ready to
-            grab.
-          </Text>
+          <Text style={styles.subtitle}>{kitchenLine}</Text>
 
           {/* Info / receipt card */}
           <View style={styles.card}>
@@ -117,8 +136,12 @@ Animated.parallel([
               </View>
               <View style={styles.cardText}>
                 <Text style={styles.cardLabel}>PICKUP LOCATION</Text>
-                <Text style={styles.cardValue}>Karaz · Dubai Mall</Text>
-                <Text style={styles.cardSub}>Ground Floor · The Avenue</Text>
+                <Text style={styles.cardValue}>
+                  {pickupLocation || 'Pickup counter'}
+                </Text>
+                {branchName ? (
+                  <Text style={styles.cardSub}>Show your order # at the counter</Text>
+                ) : null}
               </View>
             </View>
 
@@ -130,8 +153,10 @@ Animated.parallel([
               </View>
               <View style={styles.cardText}>
                 <Text style={styles.cardLabel}>IT WILL BE READY IN</Text>
-                <Text style={styles.cardValue}>15 - 20 min</Text>
-                <Text style={styles.cardSub}>Order #CRV-00123</Text>
+                <Text style={styles.cardValue}>{readyEta || '15 - 20 min'}</Text>
+                {order?.id ? (
+                  <Text style={styles.cardSub}>Order #{order.id}</Text>
+                ) : null}
               </View>
             </View>
 

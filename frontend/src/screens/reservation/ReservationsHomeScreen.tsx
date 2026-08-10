@@ -1,12 +1,15 @@
-import React, {useMemo, useState} from 'react';
+import React, {useCallback, useMemo, useState} from 'react';
 import {
+  ActivityIndicator,
   Pressable,
+  RefreshControl,
   ScrollView,
   StatusBar,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
+import {useFocusEffect} from '@react-navigation/native';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import Icon from 'react-native-vector-icons/Ionicons';
 import {BookingCard} from '../../components/BookingCard';
@@ -30,8 +33,17 @@ export function ReservationsHomeScreen({
   navigation,
 }: TabScreenProps<'Reserve'>) {
   const insets = useSafeAreaInsets();
-  const {bookings, resetDraft} = useReservations();
+  const {bookings, bookingsLoading, bookingsError, refreshBookings, resetDraft} =
+    useReservations();
   const [tab, setTab] = useState<BookingTab>('Upcoming');
+
+  // Always pull the latest bookings whenever the tab is opened (no cache), so
+  // an admin-side status change shows up as soon as the user returns here.
+  useFocusEffect(
+    useCallback(() => {
+      refreshBookings();
+    }, [refreshBookings]),
+  );
 
   const counts = useMemo(() => {
     const c: Record<BookingTab, number> = {
@@ -65,6 +77,14 @@ export function ReservationsHomeScreen({
 
       <ScrollView
         showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl
+            refreshing={bookingsLoading}
+            onRefresh={refreshBookings}
+            tintColor={colors.brand.navy}
+            colors={[colors.brand.navy]}
+          />
+        }
         contentContainerStyle={[
           styles.scroll,
           {paddingBottom: insets.bottom + 96},
@@ -120,7 +140,23 @@ export function ReservationsHomeScreen({
 
         {/* Bookings */}
         <View style={styles.list}>
-          {visible.length > 0 ? (
+          {bookingsLoading && bookings.length === 0 ? (
+            <View style={styles.empty}>
+              <ActivityIndicator color={colors.brand.navy} />
+              <Text style={styles.emptyBody}>Loading your reservations…</Text>
+            </View>
+          ) : bookingsError && bookings.length === 0 ? (
+            <View style={styles.empty}>
+              <Text style={styles.emptyTitle}>Couldn't load bookings</Text>
+              <Text style={styles.emptyBody}>{bookingsError}</Text>
+              <Pressable
+                style={styles.retryBtn}
+                onPress={refreshBookings}
+                accessibilityRole="button">
+                <Text style={styles.retryText}>Try again</Text>
+              </Pressable>
+            </View>
+          ) : visible.length > 0 ? (
             visible.map(b => (
               <BookingCard
                 key={b.id}
@@ -245,6 +281,19 @@ const styles = StyleSheet.create({
     fontSize: 13,
     color: colors.text.secondary,
     textAlign: 'center',
+  },
+  retryBtn: {
+    marginTop: 6,
+    borderWidth: 1.5,
+    borderColor: colors.brand.navy,
+    borderRadius: radius.pill,
+    paddingHorizontal: 20,
+    paddingVertical: 9,
+  },
+  retryText: {
+    fontFamily: fontFamily.bodyBold,
+    fontSize: 13,
+    color: colors.brand.navy,
   },
 
   benefits: {gap: 16},

@@ -18,11 +18,7 @@ import { LoyaltyStatusStrip } from '../../components/loyalty/LoyaltyStatusStrip'
 import { ProgressRing } from '../../components/loyalty/ProgressRing';
 import { TierPerkPill } from '../../components/loyalty/TierPerkPill';
 import { VoucherCard, VoucherRailCard } from '../../components/loyalty/Voucher';
-import {
-  REDEEM_STEPS,
-  loyaltyColors,
-  type Voucher,
-} from '../../data/loyalty';
+import { REDEEM_STEPS, loyaltyColors, type Voucher } from '../../data/loyalty';
 import type { TabScreenProps } from '../../navigation/types';
 import type { LoyaltyTier } from '../../services/contentService';
 import { useLoyalty } from '../../state/LoyaltyContext';
@@ -116,11 +112,11 @@ export function LoyaltyHomeScreen({ navigation }: TabScreenProps<'Loyalty'>) {
         </Pressable>
 
         <View style={styles.perkWrap}>
-          <TierStepper
+          {/* <TierStepper
             tiers={tiers}
             activeKey={apiTier?.tier_key}
             progress={progress}
-          />
+          /> */}
           {tier.perk ? (
             <TierPerkPill label={`${tier.perk} every dine-in - auto-applied`} />
           ) : null}
@@ -207,11 +203,13 @@ export function LoyaltyHomeScreen({ navigation }: TabScreenProps<'Loyalty'>) {
         onClose={() => setWelcomeVoucher(null)}
         enterDuration={300}
         exitDuration={300}
-        sheetStyle={styles.voucherSheet}>
+        sheetStyle={styles.voucherSheet}
+      >
         {welcomeVoucher ? (
           <ScrollView
             showsVerticalScrollIndicator={false}
-            contentContainerStyle={styles.voucherSheetScroll}>
+            contentContainerStyle={styles.voucherSheetScroll}
+          >
             <VoucherCard
               voucher={welcomeVoucher}
               initiallyRevealed
@@ -308,7 +306,8 @@ function TierStepper({
             style={[
               styles.tierStepText,
               index > activeIndex && styles.tierStepTextFuture,
-            ]}>
+            ]}
+          >
             {index + 1}
           </Text>
         </View>
@@ -324,7 +323,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: 20,
-   
   },
   brand: {
     fontFamily: fontFamily.displayBlack,
@@ -464,7 +462,7 @@ const styles = StyleSheet.create({
   sheetSub: {
     fontFamily: fontFamily.bodyRegular,
     fontSize: 13,
-    color:colors.brand.white,
+    color: colors.brand.white,
     marginTop: -8,
   },
   steps: { gap: 16, marginTop: 4 },

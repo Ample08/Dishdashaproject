@@ -278,19 +278,22 @@ export function LoyaltyProvider({children}: {children: React.ReactNode}) {
       const guests = slot?.guests ?? 2;
 
       // Optimistic: add the booking + deduct points locally, then persist.
+      // Display fields come from the slot the member actually picked + the
+      // experience — never placeholders. Booking ID stays empty until the
+      // server assigns a real code (the detail screen hides it when blank).
       const optimistic: LoyaltyBooking = {
         id: `lb-local-${experienceId}`,
-        bookingId: 'PENDING',
+        bookingId: '',
         brand: exp.brand,
         title: exp.title,
-        dateLabel: slot?.dateLabel ?? 'Upcoming',
-        date: slot?.dateLabel ?? 'Upcoming',
-        time: slot?.time ?? '',
+        dateLabel: slot?.dateLabel ?? '',
+        date: slot?.dateDisplay ?? '',
+        time: slot?.timeLabel ?? '',
         location: exp.location,
         address: exp.location,
         guests,
         points: exp.pts,
-        inDays: slot?.inDays ?? 7,
+        inDays: slot?.inDays ?? 0,
         status: 'upcoming',
       };
       setLoyaltyBookings(prev => [optimistic, ...prev]);
@@ -298,10 +301,29 @@ export function LoyaltyProvider({children}: {children: React.ReactNode}) {
 
       try {
         const saved = await loyaltyApi.bookExperience(experienceId, slot);
+        // The booking response can omit display fields (separated date/time,
+        // guests, points). Keep the values the member chose for those, and take
+        // the server's identifiers (booking code, status, id) where present.
+        const merged: LoyaltyBooking = {
+          ...saved,
+          id: saved.id || optimistic.id,
+          bookingId: saved.bookingId || '',
+          brand: saved.brand || exp.brand,
+          title: saved.title || exp.title,
+          location: saved.location || exp.location,
+          address: saved.address || exp.location,
+          dateLabel: optimistic.dateLabel || saved.dateLabel || '',
+          date: optimistic.date || saved.date || '',
+          time: optimistic.time || saved.time || '',
+          guests: guests || saved.guests,
+          points: exp.pts || saved.points,
+          inDays: saved.inDays ?? optimistic.inDays,
+          status: saved.status || 'upcoming',
+        };
         setLoyaltyBookings(prev =>
-          prev.map(b => (b.id === optimistic.id ? saved : b)),
+          prev.map(b => (b.id === optimistic.id ? merged : b)),
         );
-        setLastBooking(saved);
+        setLastBooking(merged);
         // Points/tier moved server-side — pull the authoritative balance back.
         loyaltyApi
           .fetchSummary()

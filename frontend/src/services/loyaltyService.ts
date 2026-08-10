@@ -252,6 +252,13 @@ export type BookExperienceInput = {
   guests?: number;
   dateLabel?: string;
   inDays?: number;
+  /**
+   * Display-only copies of the picked slot, kept so the confirmation and
+   * detail screens can show the exact date/time the member chose even when the
+   * booking response omits them. The backend ignores these extra fields.
+   */
+  dateDisplay?: string; // 'Sat 6 Jun 2026'
+  timeLabel?: string; // '7:30 PM'
 };
 
 /**

@@ -7,7 +7,7 @@ import React, {
   useState,
 } from 'react';
 import Toast from 'react-native-toast-message';
-import type {BrandKey} from '../data/menu';
+import type { BrandKey } from '../data/menu';
 import {
   branchByKey,
   MIN_GUESTS,
@@ -18,9 +18,9 @@ import {
   type ShishaPref,
   type TimeSegment,
 } from '../data/reservations';
-import {useAuth} from './AuthContext';
+import { useAuth } from './AuthContext';
 import * as reservationApi from '../services/reservationService';
-import {apiErrorMessage, classifyError} from '../services/api';
+import { apiErrorMessage, classifyError } from '../services/api';
 
 /**
  * Reservation state shared across the booking flow
@@ -82,6 +82,12 @@ function nextBookingId(branch: BranchKey): string {
 type ReservationValue = {
   draft: ReservationDraft;
   bookings: Booking[];
+  /** True while GET /api/app/bookings is in flight. */
+  bookingsLoading: boolean;
+  /** Human-readable error if the last bookings fetch failed. */
+  bookingsError: string | null;
+  /** Re-fetch the bookings list (focus + pull-to-refresh). */
+  refreshBookings: () => void;
   patchDraft: (patch: Partial<ReservationDraft>) => void;
   resetDraft: () => void;
   getBooking: (id: string) => Booking | undefined;
@@ -91,39 +97,49 @@ type ReservationValue = {
   /** Cancels and records the reason collected on the Booking Detail sheet. */
   cancelBooking: (
     id: string,
-    detail?: {reason?: string; notes?: string},
+    detail?: { reason?: string; notes?: string },
   ) => Promise<Booking | null>;
   modifyBooking: (id: string, patch: Partial<Booking>) => void;
 };
 
 const ReservationContext = createContext<ReservationValue | null>(null);
 
-export function ReservationProvider({children}: {children: React.ReactNode}) {
-  const {token} = useAuth();
+export function ReservationProvider({
+  children,
+}: {
+  children: React.ReactNode;
+}) {
+  const { token } = useAuth();
   const [draft, setDraft] = useState<ReservationDraft>(EMPTY_DRAFT);
   const [bookings, setBookings] = useState<Booking[]>([]);
+  const [bookingsLoading, setBookingsLoading] = useState(false);
+  const [bookingsError, setBookingsError] = useState<string | null>(null);
 
-  // Bookings come from the API only. Signed out → empty; signed in → the user's
-  // real bookings (an empty real list correctly shows the empty state).
-  useEffect(() => {
+  // Bookings come from GET /api/app/bookings only — always the latest, no cache.
+  // Signed out → empty; signed in → the user's real bookings.
+  const refreshBookings = useCallback(async () => {
     if (!token) {
       setBookings([]);
+      setBookingsError(null);
       return;
     }
-    let cancelled = false;
-    reservationApi
-      .fetchBookings()
-      .then(list => {
-        if (!cancelled) setBookings(list);
-      })
-      .catch(() => {});
-    return () => {
-      cancelled = true;
-    };
+    setBookingsLoading(true);
+    setBookingsError(null);
+    try {
+      setBookings(await reservationApi.fetchBookings());
+    } catch (err) {
+      setBookingsError(apiErrorMessage(err, 'Could not load your bookings.'));
+    } finally {
+      setBookingsLoading(false);
+    }
   }, [token]);
 
+  useEffect(() => {
+    refreshBookings();
+  }, [refreshBookings]);
+
   const patchDraft = useCallback((patch: Partial<ReservationDraft>) => {
-    setDraft(prev => ({...prev, ...patch}));
+    setDraft(prev => ({ ...prev, ...patch }));
   }, []);
 
   const resetDraft = useCallback(() => setDraft(EMPTY_DRAFT), []);
@@ -177,10 +193,15 @@ export function ReservationProvider({children}: {children: React.ReactNode}) {
 
       // Adopt the server record (real booking_ref) so detail/cancel stay in sync.
       setBookings(prev => prev.map(b => (b.id === booking.id ? saved : b)));
+      // Toast.show({
+      //   type: 'success',
+      //   text1: 'Reservation submitted successfully',
+      //   text2: `Ref ${saved.id} · we'll confirm shortly.`,
+      // });
       Toast.show({
         type: 'success',
-        text1: 'Reservation submitted successfully',
-        text2: `Ref ${saved.id} · we'll confirm shortly.`,
+        text1: 'Request has been submitted.',
+        text2: `Ref: ${saved.id} | We'll confirm your reservation shortly`,
       });
       return saved;
     } catch (err) {
@@ -209,7 +230,7 @@ export function ReservationProvider({children}: {children: React.ReactNode}) {
   }, [draft]);
 
   const setStatus = (id: string, status: BookingStatus) =>
-    setBookings(prev => prev.map(b => (b.id === id ? {...b, status} : b)));
+    setBookings(prev => prev.map(b => (b.id === id ? { ...b, status } : b)));
 
   /**
    * Cancels optimistically, then persists with the reason/notes the Booking
@@ -219,7 +240,7 @@ export function ReservationProvider({children}: {children: React.ReactNode}) {
   const cancelBooking = useCallback(
     async (
       id: string,
-      detail?: {reason?: string; notes?: string},
+      detail?: { reason?: string; notes?: string },
     ): Promise<Booking | null> => {
       // Optimistic: a 400 here means "already cancelled", so the local state
       // is right either way and there is nothing to roll back.
@@ -232,7 +253,7 @@ export function ReservationProvider({children}: {children: React.ReactNode}) {
   );
 
   const modifyBooking = useCallback((id: string, patch: Partial<Booking>) => {
-    setBookings(prev => prev.map(b => (b.id === id ? {...b, ...patch} : b)));
+    setBookings(prev => prev.map(b => (b.id === id ? { ...b, ...patch } : b)));
     reservationApi
       .updateBooking(id, {
         guests: patch.guests,
@@ -251,6 +272,9 @@ export function ReservationProvider({children}: {children: React.ReactNode}) {
     () => ({
       draft,
       bookings,
+      bookingsLoading,
+      bookingsError,
+      refreshBookings,
       patchDraft,
       resetDraft,
       getBooking,
@@ -261,6 +285,9 @@ export function ReservationProvider({children}: {children: React.ReactNode}) {
     [
       draft,
       bookings,
+      bookingsLoading,
+      bookingsError,
+      refreshBookings,
       patchDraft,
       resetDraft,
       getBooking,
@@ -280,9 +307,11 @@ export function ReservationProvider({children}: {children: React.ReactNode}) {
 export function useReservations(): ReservationValue {
   const ctx = useContext(ReservationContext);
   if (!ctx) {
-    throw new Error('useReservations must be used within a ReservationProvider');
+    throw new Error(
+      'useReservations must be used within a ReservationProvider',
+    );
   }
   return ctx;
 }
 
-export {seatingLabel};
+export { seatingLabel };

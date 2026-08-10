@@ -162,7 +162,7 @@ export function CateringInquiryStep2Screen({
                 patchDraft({name: v});
                 clearErr('name');
               }}
-              placeholder="Layla Ahmed"
+              placeholder="Full name"
               autoCapitalize="words"
               error={errors.name}
             />
@@ -173,7 +173,7 @@ export function CateringInquiryStep2Screen({
                 patchDraft({email: v});
                 clearErr('email');
               }}
-              placeholder="layla.ahmad@gmail.com"
+              placeholder="example@gmail.com"
               keyboardType="email-address"
               autoCapitalize="none"
               error={errors.email}

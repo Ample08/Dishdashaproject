@@ -39,6 +39,13 @@ export function ExperienceBookedScreen({
     loyaltyBookings.find(item => item.title === exp?.title) ??
     null;
 
+  // The API's LoyaltyBooking only carries brand / title / dateLabel / location,
+  // so any missing field is hidden rather than shown as "undefined". Branch is
+  // de-duped (location often already includes the brand) and points come from
+  // the experience we just redeemed.
+  const branchText = booking ? formatBranch(booking.brand, booking.location) : '';
+  const pointsRedeemed = exp?.pts ?? booking?.points;
+
   return (
     <View style={styles.root}>
       <StatusBar barStyle="light-content" translucent backgroundColor="transparent" />
@@ -67,20 +74,33 @@ export function ExperienceBookedScreen({
           <View style={styles.cardDivider} />
           {booking ? (
             <>
-              <DetailRow label="Booking ID" value={booking.bookingId} />
-              <DetailRow
-                label="Branch"
-                value={`${booking.brand} · ${booking.location}`}
-              />
-              <DetailRow label="Date" value={booking.date} />
-              {booking.time ? <DetailRow label="Time" value={booking.time} /> : null}
-              <DetailRow label="Guests" value={String(booking.guests)} />
-              <View style={styles.cardDivider} />
-              <DetailRow
-                label="Points deducted"
-                value={`${booking.points} pts`}
-                strong
-              />
+              {booking.bookingId ? (
+                <DetailRow label="Booking ID" value={booking.bookingId} />
+              ) : null}
+              {branchText ? (
+                <DetailRow label="Branch" value={branchText} />
+              ) : null}
+              {booking.date ? (
+                <DetailRow label="Date" value={booking.date} />
+              ) : booking.dateLabel ? (
+                <DetailRow label="Date" value={booking.dateLabel} />
+              ) : null}
+              {booking.time ? (
+                <DetailRow label="Time" value={booking.time} />
+              ) : null}
+              {booking.guests ? (
+                <DetailRow label="Guests" value={String(booking.guests)} />
+              ) : null}
+              {pointsRedeemed ? (
+                <>
+                  <View style={styles.cardDivider} />
+                  <DetailRow
+                    label="Points deducted"
+                    value={`${pointsRedeemed} pts`}
+                    strong
+                  />
+                </>
+              ) : null}
             </>
           ) : (
             <Text style={styles.emptyText}>
@@ -94,7 +114,7 @@ export function ExperienceBookedScreen({
         <View style={styles.ctaShadow}>
           <Pressable
             style={styles.cta}
-            onPress={() => navigation.navigate('LoyaltyBookings')}
+            onPress={() => navigation.replace('LoyaltyBookings')}
             accessibilityRole="button">
             <ChampagneGradient />
             <Shimmer />
@@ -104,6 +124,15 @@ export function ExperienceBookedScreen({
       </View>
     </View>
   );
+}
+
+/** 'Jade' + 'Jade · Dubai Mall' → 'Jade · Dubai Mall' (no duplicate brand). */
+function formatBranch(brand?: string, location?: string): string {
+  const b = (brand ?? '').trim();
+  const l = (location ?? '').trim();
+  if (!l) return b;
+  if (!b) return l;
+  return l.toLowerCase().includes(b.toLowerCase()) ? l : `${b} · ${l}`;
 }
 
 function DetailRow({label, value, strong}: {label: string; value: string; strong?: boolean}) {

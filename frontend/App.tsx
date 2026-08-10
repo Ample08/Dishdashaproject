@@ -14,9 +14,61 @@ import {LoyaltyProvider} from './src/state/LoyaltyContext';
 import {CateringProvider} from './src/state/CateringContext';
 import {colors, fontFamily} from './src/theme';
 
+type ToastVariant = 'success' | 'error' | 'info';
+
+const VARIANT_META: Record<
+  ToastVariant,
+  {icon: string; color: string}
+> = {
+  success: {icon: 'checkmark-circle', color: colors.status.success},
+  error: {icon: 'alert-circle', color: colors.status.error},
+  info: {icon: 'information-circle', color: colors.brand.navy},
+};
+
+/**
+ * App toast — a tap-anywhere / ✕-to-dismiss card. The library's built-in
+ * swipe-to-dismiss is unreliable under reanimated 4 + gesture-handler 3 (the
+ * toast would stick / stack), so we drive dismissal ourselves with a Pressable
+ * that calls Toast.hide(); auto-hide still runs via the library timer.
+ */
+function AppToast({
+  text1,
+  text2,
+  variant,
+}: {
+  text1?: string;
+  text2?: string;
+  variant: ToastVariant;
+}) {
+  const meta = VARIANT_META[variant];
+  return (
+    <Pressable
+      style={[styles.toast, {borderLeftColor: meta.color}]}
+      onPress={() => Toast.hide()}
+      accessibilityRole="button"
+      accessibilityLabel={`Dismiss: ${text1 ?? ''}`}>
+      <Icon name={meta.icon} size={20} color={meta.color} />
+      <View style={styles.toastBody}>
+        {text1 ? <Text style={styles.toastTitle}>{text1}</Text> : null}
+        {text2 ? <Text style={styles.toastSub}>{text2}</Text> : null}
+      </View>
+      <Icon name="close" size={16} color={colors.text.tertiary} />
+    </Pressable>
+  );
+}
+
 const toastConfig: ToastConfig = {
+  success: ({text1, text2}) => (
+    <AppToast text1={text1} text2={text2} variant="success" />
+  ),
+  error: ({text1, text2}) => (
+    <AppToast text1={text1} text2={text2} variant="error" />
+  ),
+  info: ({text1, text2}) => (
+    <AppToast text1={text1} text2={text2} variant="info" />
+  ),
   referralError: ({text1, props}) => (
-    <View style={styles.referralToast}>
+    <Pressable style={styles.referralToast} onPress={() => Toast.hide()}>
       <View style={styles.toastIcon}>
         <Icon name="alert-outline" size={13} color={colors.status.error} />
       </View>
@@ -24,7 +76,7 @@ const toastConfig: ToastConfig = {
       <Pressable hitSlop={8} onPress={props?.onRetry}>
         <Text style={styles.toastRetry}>Retry</Text>
       </Pressable>
-    </View>
+    </Pressable>
   ),
 };
 
@@ -61,6 +113,34 @@ function App() {
 const styles = StyleSheet.create({
   root: {
     flex: 1,
+  },
+  toast: {
+    width: '92%',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    borderRadius: 12,
+    borderLeftWidth: 4,
+    backgroundColor: colors.brand.white,
+    shadowColor: '#000000',
+    shadowOpacity: 0.14,
+    shadowRadius: 12,
+    shadowOffset: {width: 0, height: 4},
+    elevation: 6,
+  },
+  toastBody: {flex: 1, gap: 2},
+  toastTitle: {
+    fontFamily: fontFamily.bodyBold,
+    fontSize: 14,
+    color: colors.text.primary,
+  },
+  toastSub: {
+    fontFamily: fontFamily.bodyRegular,
+    fontSize: 12,
+    lineHeight: 16,
+    color: colors.text.secondary,
   },
   referralToast: {
     width: '88%',

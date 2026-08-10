@@ -85,13 +85,13 @@ export function ProfileSetupScreen({ navigation, route }: Props) {
 
   // SSO path arrives with name/email already known from the provider.
   const [firstName, setFirstName] = useState(
-    prefill?.firstName ?? (sso ? 'Layla' : ''),
+    prefill?.firstName ?? (sso ? ' ' : ''),
   );
   const [lastName, setLastName] = useState(
-    prefill?.lastName ?? (sso ? 'Hassan' : ''),
+    prefill?.lastName ?? (sso ? '  ' : ''),
   );
   const [email, setEmail] = useState(
-    prefill?.email ?? (sso ? 'layla.hassan@gmail.com' : ''),
+    prefill?.email ?? (sso ? ' ' : ''),
   );
   const [dob, setDob] = useState<Date | null>(null);
   const [optIn, setOptIn] = useState(false);

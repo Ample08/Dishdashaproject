@@ -49,10 +49,13 @@ export function ImagePickerSheet({
   visible,
   onClose,
   onPicked,
+  onRemove,
 }: {
   visible: boolean;
   onClose: () => void;
   onPicked: (asset: Asset) => void;
+  /** When set, a red "Remove Photo" row appears (reverts to initials). */
+  onRemove?: () => void;
 }) {
   const handleResult = (asset?: Asset) => {
     if (asset?.uri) {
@@ -95,18 +98,32 @@ export function ImagePickerSheet({
     handleResult(res.assets?.[0]);
   };
 
+  const remove = () => {
+    onClose();
+    onRemove?.();
+  };
+
   return (
     <BottomSheet visible={visible} onClose={onClose}>
-      <Text style={styles.title}>Update photo</Text>
-      <Text style={styles.subtitle}>Choose where to get your picture from.</Text>
+      <View style={styles.header}>
+        <Text style={styles.title}>Update photo</Text>
+        <Pressable
+          style={styles.close}
+          onPress={onClose}
+          hitSlop={8}
+          accessibilityRole="button"
+          accessibilityLabel="Close">
+          <Icon name="close" size={18} color={colors.text.secondary} />
+        </Pressable>
+      </View>
 
       <Pressable style={styles.option} onPress={fromCamera} accessibilityRole="button">
         <View style={styles.iconWrap}>
           <Icon name="camera-outline" size={22} color={colors.brand.navy} />
         </View>
         <View style={styles.optionLabels}>
-          <Text style={styles.optionTitle}>Take a photo</Text>
-          <Text style={styles.optionSub}>Use your camera</Text>
+          <Text style={styles.optionTitle}>Take Photo</Text>
+          <Text style={styles.optionSub}>Open camera to snap a new one</Text>
         </View>
         <Icon name="chevron-forward" size={20} color={colors.text.tertiary} />
       </Pressable>
@@ -116,11 +133,26 @@ export function ImagePickerSheet({
           <Icon name="images-outline" size={22} color={colors.brand.navy} />
         </View>
         <View style={styles.optionLabels}>
-          <Text style={styles.optionTitle}>Choose from gallery</Text>
-          <Text style={styles.optionSub}>Pick an existing picture</Text>
+          <Text style={styles.optionTitle}>Choose from Library</Text>
+          <Text style={styles.optionSub}>Pick from your saved photos</Text>
         </View>
         <Icon name="chevron-forward" size={20} color={colors.text.tertiary} />
       </Pressable>
+
+      {onRemove ? (
+        <Pressable style={styles.option} onPress={remove} accessibilityRole="button">
+          <View style={[styles.iconWrap, styles.iconWrapDanger]}>
+            <Icon name="trash-outline" size={22} color={DANGER} />
+          </View>
+          <View style={styles.optionLabels}>
+            <Text style={[styles.optionTitle, styles.dangerText]}>
+              Remove Photo
+            </Text>
+            <Text style={styles.optionSub}>Go back to initials</Text>
+          </View>
+          <Icon name="chevron-forward" size={20} color={colors.text.tertiary} />
+        </Pressable>
+      ) : null}
 
       <Pressable style={styles.cancel} onPress={onClose} accessibilityRole="button">
         <Text style={styles.cancelText}>Cancel</Text>
@@ -129,18 +161,27 @@ export function ImagePickerSheet({
   );
 }
 
+const DANGER = '#c0392f';
+
 const styles = StyleSheet.create({
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 16,
+  },
   title: {
     fontFamily: fontFamily.displayBold,
     fontSize: 20,
     color: colors.text.primary,
   },
-  subtitle: {
-    marginTop: 4,
-    marginBottom: 16,
-    fontFamily: fontFamily.bodyRegular,
-    fontSize: 13,
-    color: colors.text.secondary,
+  close: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: colors.surface.input,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   option: {
     flexDirection: 'row',
@@ -162,6 +203,8 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     backgroundColor: colors.brand.champagne,
   },
+  iconWrapDanger: {backgroundColor: '#f6dcdc'},
+  dangerText: {color: DANGER},
   optionLabels: {
     flex: 1,
     gap: 2,

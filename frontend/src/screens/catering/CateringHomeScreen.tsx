@@ -34,7 +34,7 @@ const FEATURE_ICONS = [
   'sparkles-outline',
 ];
 
-/** 'Layla Ahmed' → 'LA' for the avatar fallback. */
+/** for the avatar fallback. */
 function initialsOf(name: string): string {
   return name
     .trim()

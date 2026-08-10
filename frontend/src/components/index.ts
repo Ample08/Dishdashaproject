@@ -24,4 +24,6 @@ export {SchedulePickupSheet} from './SchedulePickupSheet';
 export {CalendarSheet} from './CalendarSheet';
 export {ImagePickerSheet} from './ImagePickerSheet';
 export {Confetti} from './Confetti';
+export {ProfileListRow, ProfileRowDivider} from './ProfileListRow';
+export {StackHeader} from './StackHeader';
 export {GoogleLogo, AppleLogo, WhatsAppMark} from './icons';

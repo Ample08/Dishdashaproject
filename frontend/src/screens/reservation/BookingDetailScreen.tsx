@@ -1,5 +1,6 @@
-import React, {useEffect, useState} from 'react';
+import React, {useCallback, useState} from 'react';
 import {
+  ActivityIndicator,
   Linking,
   Pressable,
   ScrollView,
@@ -9,6 +10,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import {useFocusEffect} from '@react-navigation/native';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import Icon from 'react-native-vector-icons/Ionicons';
 import Toast from 'react-native-toast-message';
@@ -112,19 +114,46 @@ export function BookingDetailScreen({
   // Instant render from context, then freshen from GET /api/app/bookings/{ref}.
   const contextBooking = getBooking(route.params.bookingId);
   const [fresh, setFresh] = useState<Booking | null>(null);
+  const [loading, setLoading] = useState(!contextBooking);
+  const [error, setError] = useState<string | null>(null);
   const booking = fresh ?? contextBooking;
 
-  useEffect(() => {
+  // Re-fetch every time the screen is focused so an admin-side status change
+  // (awaiting → confirmed / cancelled) shows the moment the user returns.
+  const loadBooking = useCallback(() => {
     let alive = true;
-    fetchBooking(route.params.bookingId).then(b => {
-      if (alive && b) {
-        setFresh(b);
-      }
-    });
+    fetchBooking(route.params.bookingId)
+      .then(b => {
+        if (alive && b) {
+          setFresh(b);
+          setError(null);
+        }
+      })
+      .catch(err => {
+        if (alive) {
+          setError(apiErrorMessage(err, 'Could not load this booking.'));
+        }
+      })
+      .finally(() => {
+        if (alive) {
+          setLoading(false);
+        }
+      });
     return () => {
       alive = false;
     };
   }, [route.params.bookingId]);
+
+  useFocusEffect(loadBooking);
+
+  console.log(
+    '[BookingDetail] open id=',
+    route.params.bookingId,
+    'found=',
+    !!booking,
+    'status=',
+    booking?.status,
+  );
 
   const [modify, setModify] = useState(false);
   const [cancelSheet, setCancelSheet] = useState(false);
@@ -136,11 +165,32 @@ export function BookingDetailScreen({
     return (
       <View style={styles.root}>
         <ReservationHeader title="Booking Details" onBack={navigation.goBack} />
+        <View style={styles.stateBox}>
+          {loading ? (
+            <ActivityIndicator color={colors.brand.navy} />
+          ) : (
+            <>
+              <Text style={styles.stateText}>
+                {error ?? 'Booking not found.'}
+              </Text>
+              {error ? (
+                <Pressable
+                  style={styles.stateRetry}
+                  onPress={loadBooking}
+                  accessibilityRole="button">
+                  <Text style={styles.stateRetryText}>Try again</Text>
+                </Pressable>
+              ) : null}
+            </>
+          )}
+        </View>
       </View>
     );
   }
 
-  const banner = BANNERS[booking.status];
+  // Fallback guards against an unexpected status crashing the screen (the map
+  // has no key for e.g. a new admin state — that would white-screen the detail).
+  const banner = BANNERS[booking.status] ?? BANNERS.awaiting;
   const isUpcoming = booking.status === 'awaiting' || booking.status === 'confirmed';
 
   const onCancel = () => {
@@ -400,6 +450,26 @@ function ActionButton({
 const styles = StyleSheet.create({
   root: {flex: 1, backgroundColor: colors.brand.ivory},
   scroll: {paddingHorizontal: 20, paddingTop: 16, paddingBottom: 24, gap: 16},
+  stateBox: {flex: 1, alignItems: 'center', justifyContent: 'center', gap: 12, paddingBottom: 80},
+  stateText: {
+    fontFamily: fontFamily.bodyMedium,
+    fontSize: 14,
+    color: colors.text.secondary,
+    textAlign: 'center',
+    paddingHorizontal: 32,
+  },
+  stateRetry: {
+    borderWidth: 1.5,
+    borderColor: colors.brand.navy,
+    borderRadius: radius.pill,
+    paddingHorizontal: 20,
+    paddingVertical: 9,
+  },
+  stateRetryText: {
+    fontFamily: fontFamily.bodyBold,
+    fontSize: 13,
+    color: colors.brand.navy,
+  },
 
   banner: {
     flexDirection: 'row',

@@ -45,7 +45,7 @@ type Props = RootStackScreenProps<'WelcomeVoucher'>;
 export function WelcomeVouchersScreen({navigation, route}: Props) {
   const {width, height} = useWindowDimensions();
   const insets = useSafeAreaInsets();
-  const userName = route.params?.userName ?? 'Layla';
+  const userName = route.params?.userName ?? ' ';
   const [voucherKey, setVoucherKey] = useState(0);
   const finishedRef = useRef(false);
 

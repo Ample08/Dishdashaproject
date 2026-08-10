@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useCallback } from 'react';
 import {
   Image,
   Modal,
@@ -17,6 +17,8 @@ import {BRANDS, type BrandKey} from '../../data/menu';
 import type {RootStackScreenProps} from '../../navigation/types';
 import {useReservations} from '../../state/ReservationContext';
 import {colors, fontFamily, radius} from '../../theme';
+import { useAuth } from '../../state/AuthContext';
+import {useFocusEffect} from '@react-navigation/native';
 
 const TAGLINES: Record<BrandKey, string> = {
   Jade: 'Modern Arabic with global soul.',
@@ -48,11 +50,17 @@ export function NewReservationScreen({
   const insets = useSafeAreaInsets();
   const {patchDraft} = useReservations();
   const [infoBrand, setInfoBrand] = React.useState<BrandKey | null>(null);
-
+ const {user, refreshProfile} = useAuth();
   const choose = (brand: BrandKey) => {
     patchDraft({restaurant: brand});
     navigation.navigate('ReservationPlace');
   };
+   useFocusEffect(
+      useCallback(() => {
+        refreshProfile();
+      }, [refreshProfile]),
+    );
+   const firstName = user?.name?.trim().split(/\s+/)[0] || 'there';
 
   return (
     <View style={styles.root}>
@@ -63,7 +71,7 @@ export function NewReservationScreen({
         showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.scroll}>
         <View style={styles.greeting}>
-          <Text style={styles.hi}>Hey Layla 👋</Text>
+          <Text style={styles.hi}>Hey {firstName} 👋</Text>
           <Text style={styles.headline}>An evening worth remembering</Text>
           <Text style={styles.sub}>Reserve a table in under a minute</Text>
         </View>

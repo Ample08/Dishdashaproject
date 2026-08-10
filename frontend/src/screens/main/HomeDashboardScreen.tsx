@@ -118,12 +118,12 @@ export function HomeDashboardScreen({navigation}: TabScreenProps<'Home'>) {
               </View>
             </View>
 
-            <Pressable style={styles.bell} accessibilityLabel="Notifications">
+            {/* <Pressable style={styles.bell} accessibilityLabel="Notifications">
               <Icon name="notifications-outline" size={22} color={colors.brand.ivory} />
               <View style={styles.bellBadge}>
                 <Text style={styles.bellBadgeText}>3</Text>
               </View>
-            </Pressable>
+            </Pressable> */}
           </View>
 
           <Pressable

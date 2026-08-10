@@ -106,14 +106,16 @@ export function LoyaltyBookingDetailScreen({navigation, route}: Props) {
           </View>
         </Animated.View>
 
-        {/* Booking ID card */}
-        <Animated.View
-          entering={FadeInDown.delay(80).duration(380)}
-          style={styles.idCard}>
-          <Text style={styles.idLabel}>BOOKING ID</Text>
-          <Text style={styles.idValue}>{booking.bookingId}</Text>
-          <Text style={styles.idSub}>Show this code at the restaurant</Text>
-        </Animated.View>
+        {/* Booking ID card — only when the API gives a code to show. */}
+        {booking.bookingId ? (
+          <Animated.View
+            entering={FadeInDown.delay(80).duration(380)}
+            style={styles.idCard}>
+            <Text style={styles.idLabel}>BOOKING ID</Text>
+            <Text style={styles.idValue}>{booking.bookingId}</Text>
+            <Text style={styles.idSub}>Show this code at the restaurant</Text>
+          </Animated.View>
+        ) : null}
 
         {/* Status-specific card */}
         {booking.status === 'no-show' && (
@@ -157,19 +159,36 @@ export function LoyaltyBookingDetailScreen({navigation, route}: Props) {
           </Animated.View>
         )}
 
-        {/* Details card */}
-        <Animated.View
-          entering={FadeInDown.delay(200).duration(380)}
-          style={styles.detailsCard}>
-          <DetailRow label="Date" value={booking.date} />
-          <DetailRow label="Time" value={booking.time} />
-          <DetailRow label="Guests" value={String(booking.guests)} />
-          <View style={styles.detailsDivider} />
-          <View style={styles.detailRow}>
-            <Text style={styles.detailLabel}>{pointsLabel(booking.status)}</Text>
-            <Text style={styles.pointsValue}>{booking.points} pts</Text>
-          </View>
-        </Animated.View>
+        {/* Details card — hidden entirely when the API supplies none of these. */}
+        {booking.date || booking.time || booking.guests || booking.points ? (
+          <Animated.View
+            entering={FadeInDown.delay(200).duration(380)}
+            style={styles.detailsCard}>
+            <DetailRow label="Date" value={booking.date || booking.dateLabel} />
+            <DetailRow label="Time" value={booking.time} />
+            <DetailRow
+              label="Guests"
+              value={booking.guests ? String(booking.guests) : undefined}
+            />
+            {booking.points ? (
+              <>
+                <View style={styles.detailsDivider} />
+                <View style={styles.detailRow}>
+                  <Text style={styles.detailLabel}>
+                    {pointsLabel(booking.status)}
+                  </Text>
+                  <Text style={styles.pointsValue}>{booking.points} pts</Text>
+                </View>
+              </>
+            ) : null}
+          </Animated.View>
+        ) : booking.dateLabel ? (
+          <Animated.View
+            entering={FadeInDown.delay(200).duration(380)}
+            style={styles.detailsCard}>
+            <DetailRow label="When" value={booking.dateLabel} />
+          </Animated.View>
+        ) : null}
 
         {/* Branch card */}
         {location || address ? (
@@ -234,11 +253,16 @@ function StatusPill({status}: {status: LoyaltyBooking['status']}) {
   );
 }
 
-function DetailRow({label, value}: {label: string; value: string}) {
+/** Renders nothing when the API didn't provide this field (no "undefined"). */
+function DetailRow({label, value}: {label: string; value?: string | null}) {
+  const v = value?.trim();
+  if (!v) {
+    return null;
+  }
   return (
     <View style={styles.detailRow}>
       <Text style={styles.detailLabel}>{label}</Text>
-      <Text style={styles.detailValue}>{value}</Text>
+      <Text style={styles.detailValue}>{v}</Text>
     </View>
   );
 }

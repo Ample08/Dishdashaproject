@@ -204,6 +204,8 @@ export function ExperienceDetailScreen({
         time: selectedSlot.time,
         guests,
         dateLabel: `${longLabel(activeDate)} · ${selectedSlot.label}`,
+        dateDisplay: longLabel(activeDate),
+        timeLabel: selectedSlot.label,
         inDays: daysBetween(today, activeDate),
       });
       setBooking(false);
